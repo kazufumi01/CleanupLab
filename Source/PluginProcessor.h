@@ -2,11 +2,12 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "CleanDSP.h"
 #include "Analyzer.h"
+#include "Missions.h"
 #include "StemSynth.h"
 
 namespace pid
 {
-static const char* stage    = "stage";     // 0: Stage 0 HPF/LPF, 1: Stage 1 EQ
+static const char* stage    = "stage";     // legacy (v0.1.x); missions replace it. Kept so saved sessions load.
 static const char* monitor  = "monitor";   // 0 Clean, 1 Dirty, 2 Processed, 3 Delta
 static const char* source   = "source";    // 0 Input, 1 Demo
 static const char* demoVar  = "demoVar";   // 0..4
@@ -20,6 +21,22 @@ static const char* outGain  = "outGain";
 }
 
 inline juce::String bandId (int b, const char* what) { return "b" + juce::String (b + 1) + what; } // b1On, b1Freq, b1Gain, b1Q
+
+struct MissionResult
+{
+    bool valid = false, pass = false;
+    float score = 0.0f;
+    float analysedSeconds = 0.0f;
+    cl::Analyzer::NoiseResult noise;
+    cl::ScoreResult match;
+};
+
+struct AnswerSlot
+{
+    bool saved = false;
+    cl::ChainParams params;
+    cl::Analyzer::NoiseResult noise;
+};
 
 class CleanupProcessor : public juce::AudioProcessor, private juce::Timer
 {
@@ -47,15 +64,23 @@ public:
     void getStateInformation (juce::MemoryBlock&) override;
     void setStateInformation (const void*, int) override;
 
-    // ---- message thread API (editor) ----
-    void newChallenge();                       // random dirt for the current stage, resets user EQ
-    void resetUserChain();
+    // ---- missions (message thread) ----
+    int getMissionIndex() const { return missionIdx; }
+    const cl::Mission& mission() const { return cl::missionAt (missionIdx); }
+    void setMission (int idx);                 // new problem for this mission, tools reset
+    void retryMission() { setMission (missionIdx); }
+    int getMethodChoice() const { return methodChoice; }
+    void chooseMethod (int choice);            // method question answer, or answer slot for MultiAnswer
+    int correctMethod() const { return cl::correctMethod (mission(), challenge); }
+    cl::ToolSet getTools() const { return cl::toolsFor (mission(), challenge, methodChoice); }
+    const MissionResult& getResult() const { return result; }
+    const std::array<AnswerSlot, 3>& getSlots() const { return slots; }
+    void saveSlot();                           // MultiAnswer: store the current answer
+
     const cl::DirtSpec& getChallenge() const { return challenge; }
-    cl::ChainParams readChainParams() const;
+    cl::ChainParams readChainParams() const;   // parameters with the mission's tool limits applied
     const cl::Analyzer& getAnalyzer() const { return analyzer; }
-    const cl::ScoreResult& getScore() const { return score; }
     double getSampleRateSafe() const { return sr; }
-    int getStage() const { return (int) apvts.getRawParameterValue (pid::stage)->load(); }
 
     bool isJapanese() const { return (bool) uiState.getProperty ("ja", true); }
     void setJapanese (bool ja) { uiState.setProperty ("ja", ja, nullptr); }
@@ -70,24 +95,33 @@ public:
 private:
     void timerCallback() override;
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
-    void setChallenge (const cl::DirtSpec& s);
+    void applyMission (int idx, uint32_t seed, int choice);
+    void prepareTools();                       // reset chain and switch on the tools the mission allows
+    void publishTools();
     void setParam (const juce::String& id, float plain);
 
     double sr = 48000.0;
     cl::DirtEngine dirt;
-    cl::CleanChain chain;
+    cl::CleanChain chain, chainNoise, chainClean;
     cl::Analyzer analyzer;
-    cl::ScoreResult score;
+    MissionResult result;
     StemSynth demo;
 
+    int missionIdx = 0, methodChoice = -1;
+    std::array<AnswerSlot, 3> slots;
     cl::DirtSpec challenge;              // message-thread copy
     cl::DirtSpec pendingDirt;            // handed to the audio thread
     juce::SpinLock dirtLock;
     std::atomic<bool> dirtPending { false }, analyzerResetPending { false };
     bool revealed = false;
 
-    juce::AudioBuffer<float> cleanBuf, dirtyBuf;
-    std::vector<float> monoX, monoD, monoY;
+    // tool limits for the audio thread
+    std::atomic<bool> allowHpf { true }, allowLpf { true };
+    std::atomic<int> allowBands { cl::kNumBands }, lockSlope { -1 };
+    std::atomic<float> lockQ { 0.0f };
+
+    juce::AudioBuffer<float> cleanBuf, dirtyBuf, noiseBuf, noiseOutBuf, cleanOutBuf;
+    std::array<std::vector<float>, cl::kNumSig> mono;
     juce::SmoothedValue<float> outSmooth;
     int lastDemoVar = -1;
 

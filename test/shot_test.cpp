@@ -1,7 +1,25 @@
-// Renders the editor with the internal demo source to PNG (ja/en, normal/revealed).
+// Renders the editor for several missions with the internal demo source to PNG.
 #include <juce_audio_utils/juce_audio_utils.h>
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
+
+static void runAudio (CleanupProcessor& proc, double seconds)
+{
+    juce::AudioBuffer<float> buf (2, 512); juce::MidiBuffer midi;
+    for (int b = 0; b < (int) (seconds * 48000 / 512); ++b) { buf.clear(); proc.processBlock (buf, midi); if (b % 4 == 0) proc.pollAnalysis(); }
+    proc.pollAnalysis();
+}
+
+static void shot (CleanupProcessor& proc, const juce::File& dir, const juce::String& name)
+{
+    std::unique_ptr<juce::AudioProcessorEditor> ed (proc.createEditor());
+    juce::Image img;
+    for (int k = 0; k < 12; ++k) img = ed->createComponentSnapshot (ed->getLocalBounds(), true, 1.0f);
+    juce::File f = dir.getChildFile (name + ".png"); f.deleteFile();
+    juce::FileOutputStream os (f); juce::PNGImageFormat png; png.writeImageToStream (img, os);
+    const auto& r = proc.getResult();
+    std::printf ("%-22s mission %s valid=%d pass=%d score=%.1f red=%.1f dmg=%.2f\n", name.toRawUTF8(), proc.mission().code, (int) r.valid, (int) r.pass, r.score, r.noise.reductionDb, r.noise.damageDb);
+}
 
 int main (int argc, char** argv)
 {
@@ -13,29 +31,39 @@ int main (int argc, char** argv)
     proc.prepareToPlay (48000.0, 512);
     auto set = [&] (const juce::String& id, float v) { auto* p = proc.apvts.getParameter (id); p->setValueNotifyingHost (p->convertTo0to1 (v)); };
     set (pid::source, 1.0f);
-    set (pid::stage, 1.0f);
-    proc.newChallenge();
-    // a plausible partial attempt: band 2 cut near the first problem
-    const auto& ch = proc.getChallenge();
-    for (auto& it : ch.items)
-        if (it.type == cl::DirtType::Peak) { set (bandId (1, "On"), 1.0f); set (bandId (1, "Freq"), it.freq * 1.08f); set (bandId (1, "Gain"), -it.gainDb + 1.0f); set (bandId (1, "Q"), it.q); break; }
-    juce::AudioBuffer<float> buf (2, 512); juce::MidiBuffer midi;
-    for (int b = 0; b < (int) (6.0 * 48000 / 512); ++b) { buf.clear(); proc.processBlock (buf, midi); if (b % 4 == 0) proc.pollAnalysis(); }
-    proc.pollAnalysis();
-    for (int pass = 0; pass < 4; ++pass)
-    {
-        proc.setJapanese (pass < 2);
-        proc.setRevealed (pass % 2 == 1);
-        std::unique_ptr<juce::AudioProcessorEditor> ed (proc.createEditor());
-        for (int k = 0; k < 12; ++k) ed->getChildComponent (0)->repaint(); // settle spectrum reference
-        auto img = ed->createComponentSnapshot (ed->getLocalBounds(), true, 1.0f);
-        for (int k = 0; k < 10; ++k) img = ed->createComponentSnapshot (ed->getLocalBounds(), true, 1.0f);
-        juce::File f = dir.getChildFile ("ui_" + juce::String (pass < 2 ? "ja" : "en") + (pass % 2 ? "_reveal" : "") + ".png");
-        f.deleteFile();
-        juce::FileOutputStream os (f); juce::PNGImageFormat png; png.writeImageToStream (img, os);
-        std::printf ("wrote %s\n", f.getFullPathName().toRawUTF8());
-    }
-    const auto& s = proc.getScore();
-    std::printf ("score valid=%d before=%.1f score=%.1f res=%.1f over=%.1f\n", (int) s.valid, s.beforeScore, s.score, s.residualDb, s.overDb);
+
+    // 1-1: rumble × low cut, partially solved
+    proc.setMission (0);
+    set (pid::hpfFreq, proc.getChallenge().items[0].freq * 1.2f); set (pid::hpfSlope, 3.0f);
+    runAudio (proc, 5.0); shot (proc, dir, "m11_ja");
+    proc.setJapanese (false); shot (proc, dir, "m11_en"); proc.setJapanese (true);
+
+    // 1-3: mud × one bell, close answer
+    proc.setMission (2);
+    { const auto& it = proc.getChallenge().items[0]; set (bandId (0, "Freq"), it.freq * 1.05f); set (bandId (0, "Gain"), -it.gainDb + 1.0f); set (bandId (0, "Q"), it.q); }
+    runAudio (proc, 5.0); shot (proc, dir, "m13_ja");
+
+    // 1-5: hum × notches
+    proc.setMission (4);
+    { const auto& it = proc.getChallenge().items[0]; for (int k = 0; k < (int) it.q; ++k) { set (bandId (k, "Freq"), it.freq * (k + 1)); set (bandId (k, "Gain"), -20.0f); set (bandId (k, "Q"), 90.0f); } }
+    runAudio (proc, 5.0); shot (proc, dir, "m15_ja");
+
+    // 2-1: method question (not answered yet), then answered
+    proc.setMission (5);
+    runAudio (proc, 3.0); shot (proc, dir, "m21_question");
+    proc.chooseMethod (1);
+    set (pid::hpfFreq, proc.getChallenge().items[0].freq * 1.1f);
+    runAudio (proc, 5.0); shot (proc, dir, "m21_answered");
+
+    // 2-5: three answers
+    proc.setMission (9);
+    set (pid::hpfFreq, proc.getChallenge().items[0].freq * 1.3f); set (pid::hpfSlope, 3.0f);
+    runAudio (proc, 4.0); proc.saveSlot();
+    proc.chooseMethod (1); set (bandId (0, "Freq"), 22.0f); set (bandId (0, "Gain"), -12.0f); set (bandId (0, "Q"), 0.7f);
+    runAudio (proc, 4.0); proc.saveSlot();
+    proc.chooseMethod (2);
+    for (int k = 0; k < 3; ++k) { set (bandId (k, "Freq"), 20.0f + 7.0f * k); set (bandId (k, "Gain"), -15.0f); set (bandId (k, "Q"), 1.4f); }
+    runAudio (proc, 4.0); proc.saveSlot();
+    runAudio (proc, 1.0); shot (proc, dir, "m25_ja");
     return 0;
 }

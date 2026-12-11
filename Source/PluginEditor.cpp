@@ -16,26 +16,15 @@ const char* peakName (int cat, bool ja)
     static const char* en[4] = { "Mud", "Boxiness", "Nasal", "Harshness" };
     return (ja ? jn : en)[juce::jlimit (0, 3, cat)];
 }
+juce::String u8 (const char* s) { return juce::String::fromUTF8 (s); }
 }
 
 //==============================================================================
 // SpectrumView
-float SpectrumView::xForFreq (double f) const
-{
-    return (float) (std::log (f / kFMin) / std::log (kFMax / kFMin)) * (float) getWidth();
-}
-double SpectrumView::freqForX (float x) const
-{
-    return kFMin * std::pow (kFMax / kFMin, juce::jlimit (0.0, 1.0, (double) x / getWidth()));
-}
-float SpectrumView::yForEqDb (double db) const
-{
-    return (float) (getHeight() * (0.5 - db / (2.0 * kEqRange)));
-}
-double SpectrumView::eqDbForY (float y) const
-{
-    return (0.5 - (double) y / getHeight()) * 2.0 * kEqRange;
-}
+float SpectrumView::xForFreq (double f) const  { return (float) (std::log (f / kFMin) / std::log (kFMax / kFMin)) * (float) getWidth(); }
+double SpectrumView::freqForX (float x) const  { return kFMin * std::pow (kFMax / kFMin, juce::jlimit (0.0, 1.0, (double) x / getWidth())); }
+float SpectrumView::yForEqDb (double db) const { return (float) (getHeight() * (0.5 - db / (2.0 * kEqRange))); }
+double SpectrumView::eqDbForY (float y) const  { return (0.5 - (double) y / getHeight()) * 2.0 * kEqRange; }
 
 juce::Point<float> SpectrumView::nodePos (int node, const cl::ChainParams& p) const
 {
@@ -47,12 +36,12 @@ juce::Point<float> SpectrumView::nodePos (int node, const cl::ChainParams& p) co
 int SpectrumView::hitNode (juce::Point<float> pos) const
 {
     const auto p = proc.readChainParams();
-    int best = -1; float bestD = 14.0f;
+    const auto t = proc.getTools();
+    int best = -1; float bestD = 16.0f;
     auto test = [&] (int node) { const float d = nodePos (node, p).getDistanceFrom (pos); if (d < bestD) { bestD = d; best = node; } };
-    for (int b = 0; b < cl::kNumBands; ++b) if (p.bOn[(size_t) b]) test (b);
-    if (p.hpfOn) test (kHpfNode);
-    if (p.lpfOn) test (kLpfNode);
-    if (best < 0) for (int b = 0; b < cl::kNumBands; ++b) test (b); // also allow grabbing off bands
+    for (int b = 0; b < t.nBands; ++b) test (b);
+    if (t.hpf) test (kHpfNode);
+    if (t.lpf) test (kLpfNode);
     return best;
 }
 
@@ -60,6 +49,7 @@ void SpectrumView::paint (juce::Graphics& g)
 {
     const auto r = getLocalBounds().toFloat();
     g.setColour (juce::Colour (0xff111316)); g.fillRoundedRectangle (r, 6.0f);
+    const bool isJa = proc.isJapanese();
 
     // grid
     g.setFont (uiFont (10.0f));
@@ -103,7 +93,6 @@ void SpectrumView::paint (juce::Graphics& g)
     drawSpec (cl::kProc, kAccent, true);
 
     // reveal markers
-    const bool ja = proc.isJapanese();
     if (proc.isRevealed())
     {
         g.setFont (uiFont (11.0f, true));
@@ -111,19 +100,20 @@ void SpectrumView::paint (juce::Graphics& g)
         {
             if (it.type == cl::DirtType::None) continue;
             juce::String label; juce::Array<double> fs;
-            if (it.type == cl::DirtType::Peak)   { fs.add (it.freq); label = juce::String::fromUTF8 (peakName (it.category, ja)) + " +" + juce::String (it.gainDb, 1) + "dB Q" + juce::String (it.q, 1); }
-            if (it.type == cl::DirtType::Hum)    { for (int h = 1; h <= (int) it.q; ++h) fs.add (it.freq * h); label = juce::String::fromUTF8 (ja ? "ハム " : "Hum ") + juce::String ((int) it.freq) + "Hz"; }
-            if (it.type == cl::DirtType::Rumble) { fs.add (it.freq); label = juce::String::fromUTF8 (ja ? "ランブル ≤" : "Rumble ≤") + fmtHz (it.freq); }
-            if (it.type == cl::DirtType::Hiss)   { fs.add (it.freq); label = juce::String::fromUTF8 (ja ? "ヒス ≥" : "Hiss ≥") + fmtHz (it.freq); }
-            g.setColour (juce::Colours::yellow.withAlpha (0.75f));
+            if (it.type == cl::DirtType::Peak)   { fs.add (it.freq); label = u8 (peakName (it.category, isJa)) + " +" + juce::String (it.gainDb, 1) + "dB Q" + juce::String (it.q, 1); }
+            if (it.type == cl::DirtType::Hum)    { for (int h = 1; h <= (int) it.q; ++h) fs.add (it.freq * h); label = u8 (isJa ? "ハム " : "Hum ") + juce::String ((int) it.freq) + "Hz"; }
+            if (it.type == cl::DirtType::Rumble) { fs.add (it.freq); label = u8 (isJa ? "ランブル ≤" : "Rumble ≤") + fmtHz (it.freq); }
+            if (it.type == cl::DirtType::Hiss)   { fs.add (it.freq); label = u8 (isJa ? "高域ノイズ ≥" : "HF noise ≥") + fmtHz (it.freq); }
+            g.setColour (kGold.withAlpha (0.8f));
             for (double f : fs) { const float x = xForFreq (f); g.drawLine (x, 18.0f, x, (float) getHeight() - 18.0f, 1.0f); }
             const float x0 = xForFreq (fs[0]);
-            g.drawText (label, (int) x0 + 4, 4, 220, 14, juce::Justification::left);
+            g.drawText (label, (int) juce::jmin (x0 + 4.0f, (float) W - 220.0f), 4, 220, 14, juce::Justification::left);
         }
     }
 
     // EQ curve
     const auto p = proc.readChainParams();
+    const auto t = proc.getTools();
     const double sr = proc.getSampleRateSafe();
     juce::Path curve;
     for (int x = 0; x <= W; x += 2)
@@ -134,39 +124,65 @@ void SpectrumView::paint (juce::Graphics& g)
     }
     g.setColour (kCurve); g.strokePath (curve, juce::PathStrokeType (2.0f));
 
-    // nodes
-    g.setFont (uiFont (10.5f, true));
-    for (int b = 0; b < cl::kNumBands; ++b)
+    // handles (only the tools this mission allows)
+    g.setFont (uiFont (11.0f, true));
+    for (int b = 0; b < t.nBands; ++b)
     {
         const auto pos = nodePos (b, p);
-        const bool on = p.bOn[(size_t) b], sel = editor.selectedBand() == b;
-        const float rad = sel ? 9.0f : 7.5f;
-        g.setColour (on ? kAccent : kMuted.withAlpha (0.35f));
+        const bool on = p.bOn[(size_t) b], sel = editor.selectedBand() == b, hov = hoverNode == b;
+        const float rad = (sel || hov) ? 10.0f : 8.5f;
+        g.setColour (on ? kAccent : kMuted.withAlpha (0.5f));
         if (on) g.fillEllipse (pos.x - rad, pos.y - rad, rad * 2, rad * 2);
-        else g.drawEllipse (pos.x - rad, pos.y - rad, rad * 2, rad * 2, 1.2f);
-        if (sel) { g.setColour (kCurve); g.drawEllipse (pos.x - rad - 2, pos.y - rad - 2, rad * 2 + 4, rad * 2 + 4, 1.2f); }
+        else g.drawEllipse (pos.x - rad, pos.y - rad, rad * 2, rad * 2, 1.5f);
+        if (sel && t.nBands > 1) { g.setColour (kCurve); g.drawEllipse (pos.x - rad - 2, pos.y - rad - 2, rad * 2 + 4, rad * 2 + 4, 1.2f); }
         g.setColour (on ? juce::Colours::black : kMuted);
         g.drawText (juce::String (b + 1), juce::Rectangle<float> (pos.x - rad, pos.y - rad, rad * 2, rad * 2), juce::Justification::centred);
     }
     for (int node : { (int) kHpfNode, (int) kLpfNode })
     {
+        if (node == kHpfNode ? ! t.hpf : ! t.lpf) continue;
         const bool on = node == kHpfNode ? p.hpfOn : p.lpfOn;
-        if (! on) continue;
         const auto pos = nodePos (node, p);
-        g.setColour (kCurve); g.fillRect (pos.x - 7, pos.y - 7, 14.0f, 14.0f);
-        g.setColour (juce::Colours::black); g.drawText (node == kHpfNode ? "H" : "L", juce::Rectangle<float> (pos.x - 7, pos.y - 7, 14, 14), juce::Justification::centred);
+        const float s = hoverNode == node ? 9.0f : 8.0f;
+        g.setColour (on ? kCurve : kMuted);
+        g.fillRect (pos.x - s, pos.y - s, s * 2, s * 2);
+        g.setColour (juce::Colours::black);
+        g.drawText (node == kHpfNode ? "H" : "L", juce::Rectangle<float> (pos.x - s, pos.y - s, s * 2, s * 2), juce::Justification::centred);
+        g.setColour (kCurve.withAlpha (0.8f)); g.setFont (uiFont (10.5f));
+        const juce::String lab = (node == kHpfNode ? tr2 (isJa, "ローカット ", "Low cut ") : tr2 (isJa, "ハイカット ", "High cut ")) + fmtHz (node == kHpfNode ? p.hpfFreq : p.lpfFreq);
+        const float lx = node == kHpfNode ? pos.x + 12.0f : pos.x - 132.0f;
+        g.drawText (lab, (int) lx, (int) pos.y + 10, 120, 14, node == kHpfNode ? juce::Justification::left : juce::Justification::right);
+        g.setFont (uiFont (11.0f, true));
     }
 
-    // legend
-    g.setFont (uiFont (10.5f));
-    int lx = 8;
-    for (auto [c, t] : { std::pair<juce::Colour, juce::String> { kClean, "Clean" }, { kDirty, "Dirty" }, { kAccent, "Processed" }, { kCurve, "EQ" } })
+    if (editor.needsMethodChoice())
     {
-        g.setColour (c); g.fillRect (lx, getHeight() - 30, 10, 3);
-        g.setColour (kMuted); g.drawText (t, lx + 14, getHeight() - 36, 70, 14, juce::Justification::left);
+        g.setColour (juce::Colours::black.withAlpha (0.55f)); g.fillRoundedRectangle (r, 6.0f);
+        return;
+    }
+
+    // legend + how-to line
+    g.setFont (uiFont (10.5f));
+    int lx = getWidth() - 340;
+    for (auto [c, txt] : { std::pair<juce::Colour, juce::String> { kClean, "Clean" }, { kDirty, "Dirty" }, { kAccent, "Processed" }, { kCurve, "EQ" } })
+    {
+        g.setColour (c); g.fillRect (lx, 12, 10, 3);
+        g.setColour (kMuted); g.drawText (txt, lx + 14, 6, 70, 14, juce::Justification::left);
         lx += 82;
     }
+    if (t.nBands > 0 || t.hpf || t.lpf)
+    {
+        juce::String how;
+        if (t.nBands > 0) how << tr2 (isJa, "○ドラッグ＝周波数と量　", "Drag ○ = freq & gain   ")
+                              << (t.lockedQ > 0.0f ? juce::String() : tr2 (isJa, "ホイール＝Q　", "Wheel = Q   "))
+                              << tr2 (isJa, "Shift＋ドラッグ＝周波数だけ　", "Shift-drag = freq only   ");
+        if (t.hpf || t.lpf) how << tr2 (isJa, "□ドラッグ＝カット周波数", "Drag □ = cutoff");
+        g.setColour (kMuted.withAlpha (0.9f));
+        g.drawText (how, getWidth() - 560, getHeight() - 36, 520, 14, juce::Justification::right);
+    }
 }
+
+juce::String SpectrumView::tr2 (bool isJa, const char* jaText, const char* enText) { return juce::String::fromUTF8 (isJa ? jaText : enText); }
 
 void SpectrumView::beginGestures (int node)
 {
@@ -183,6 +199,12 @@ void SpectrumView::endGestures (int node)
     else { end (bandId (node, "Freq")); end (bandId (node, "Gain")); }
 }
 
+void SpectrumView::mouseMove (const juce::MouseEvent& e)
+{
+    const int h = hitNode (e.position);
+    if (h != hoverNode) { hoverNode = h; setMouseCursor (h >= 0 ? juce::MouseCursor::DraggingHandCursor : juce::MouseCursor::NormalCursor); repaint(); }
+}
+
 void SpectrumView::mouseDown (const juce::MouseEvent& e)
 {
     dragNode = hitNode (e.position);
@@ -195,11 +217,11 @@ void SpectrumView::mouseDrag (const juce::MouseEvent& e)
     if (dragNode < 0) return;
     auto set = [this] (const juce::String& id, float v) { if (auto* pr = proc.apvts.getParameter (id)) pr->setValueNotifyingHost (pr->convertTo0to1 (v)); };
     const double f = freqForX (e.position.x);
-    if (dragNode == kHpfNode) { set (pid::hpfFreq, (float) f); return; }
-    if (dragNode == kLpfNode) { set (pid::lpfFreq, (float) f); return; }
+    if (dragNode == kHpfNode) { set (pid::hpfFreq, (float) f); set (pid::hpfOn, 1.0f); return; }
+    if (dragNode == kLpfNode) { set (pid::lpfFreq, (float) f); set (pid::lpfOn, 1.0f); return; }
     set (bandId (dragNode, "Freq"), (float) f);
     if (! e.mods.isShiftDown()) set (bandId (dragNode, "Gain"), (float) juce::jlimit (-24.0, 12.0, eqDbForY (e.position.y)));
-    if (auto* on = proc.apvts.getParameter (bandId (dragNode, "On")); on != nullptr && on->getValue() < 0.5f) on->setValueNotifyingHost (1.0f);
+    set (bandId (dragNode, "On"), 1.0f);
 }
 
 void SpectrumView::mouseUp (const juce::MouseEvent&)
@@ -219,8 +241,10 @@ void SpectrumView::mouseDoubleClick (const juce::MouseEvent& e)
 
 void SpectrumView::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& w)
 {
+    const auto t = proc.getTools();
+    if (t.nBands == 0 || t.lockedQ > 0.0f) return;
     int b = hitNode (e.position);
-    if (b < 0 || b >= cl::kNumBands) b = editor.selectedBand();
+    if (b < 0 || b >= t.nBands) b = juce::jlimit (0, t.nBands - 1, editor.selectedBand());
     if (auto* pr = proc.apvts.getParameter (bandId (b, "Q")))
     {
         const float q = pr->convertFrom0to1 (pr->getValue()) * std::pow (1.15f, w.deltaY * 6.0f);
@@ -233,43 +257,50 @@ void SpectrumView::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseW
 CleanupEditor::CleanupEditor (CleanupProcessor& p)
     : AudioProcessorEditor (&p), proc (p), spectrum (p, *this)
 {
-    setLookAndFeel (nullptr);
-    getLookAndFeel().setColour (juce::Slider::rotarySliderFillColourId, kAccent);
-    getLookAndFeel().setColour (juce::Slider::thumbColourId, kAccent);
-    getLookAndFeel().setColour (juce::TextButton::buttonColourId, kPanel);
-    getLookAndFeel().setColour (juce::TextButton::buttonOnColourId, kAccent.darker (0.3f));
-    getLookAndFeel().setColour (juce::ComboBox::backgroundColourId, kPanel);
+    auto& lf = getLookAndFeel();
+    lf.setColour (juce::Slider::rotarySliderFillColourId, kAccent);
+    lf.setColour (juce::Slider::thumbColourId, kAccent);
+    lf.setColour (juce::TextButton::buttonColourId, kPanel);
+    lf.setColour (juce::TextButton::buttonOnColourId, kAccent.darker (0.3f));
+    lf.setColour (juce::ComboBox::backgroundColourId, kPanel);
+    lf.setColour (juce::PopupMenu::backgroundColourId, kPanel);
 
     addAndMakeVisible (spectrum);
 
-    auto setupCombo = [this] (juce::ComboBox& c, juce::StringArray items) { c.addItemList (items, 1); addAndMakeVisible (c); };
-    setupCombo (stageBox, { "Stage 0: HPF / LPF", "Stage 1: EQ" });
-    setupCombo (sourceBox, { "Input", "Demo" });
-    juce::StringArray pats; for (int i = 0; i < StemSynth::kNumVariations; ++i) pats.add (juce::String::fromUTF8 (StemSynth::variationName (i, false)));
-    setupCombo (demoBox, pats);
-    setupCombo (hpfSlope, { "6 dB", "12 dB", "24 dB", "48 dB" });
-    setupCombo (lpfSlope, { "6 dB", "12 dB", "24 dB", "48 dB" });
-
-    stageAtt    = std::make_unique<CA> (proc.apvts, pid::stage, stageBox);
-    sourceAtt   = std::make_unique<CA> (proc.apvts, pid::source, sourceBox);
-    hpfSlopeAtt = std::make_unique<CA> (proc.apvts, pid::hpfSlope, hpfSlope);
-    lpfSlopeAtt = std::make_unique<CA> (proc.apvts, pid::lpfSlope, lpfSlope);
+    addAndMakeVisible (missionBox);
+    missionBox.onChange = [this]
+    {
+        const int idx = missionBox.getSelectedId() - 1;
+        if (idx >= 0 && idx != proc.getMissionIndex()) { proc.setMission (idx); selectBand (0); resized(); repaint(); }
+    };
+    sourceBox.addItemList ({ "Input", "Demo" }, 1); addAndMakeVisible (sourceBox);
+    sourceAtt = std::make_unique<CA> (proc.apvts, pid::source, sourceBox);
+    juce::StringArray pats; for (int i = 0; i < StemSynth::kNumVariations; ++i) pats.add (u8 (StemSynth::variationName (i, false)));
+    demoBox.addItemList (pats, 1); addAndMakeVisible (demoBox);
     demoBox.setSelectedItemIndex ((int) proc.apvts.getRawParameterValue (pid::demoVar)->load(), juce::dontSendNotification);
     demoBox.onChange = [this] { if (auto* pr = proc.apvts.getParameter (pid::demoVar)) pr->setValueNotifyingHost (pr->convertTo0to1 ((float) demoBox.getSelectedItemIndex())); };
 
-    for (auto* b : { &newBtn, &revealBtn, &langBtn }) addAndMakeVisible (*b);
-    newBtn.onClick = [this] { proc.newChallenge(); revealBtn.setToggleState (false, juce::dontSendNotification); };
+    for (auto* b : { &retryBtn, &nextBtn, &revealBtn, &langBtn, &saveSlotBtn }) addAndMakeVisible (*b);
+    retryBtn.onClick = [this] { proc.retryMission(); selectBand (0); resized(); repaint(); };
+    nextBtn.onClick  = [this] { proc.setMission (proc.getMissionIndex() + 1); refreshMissionBox(); selectBand (0); resized(); repaint(); };
     revealBtn.setClickingTogglesState (true);
     revealBtn.onClick = [this] { proc.setRevealed (revealBtn.getToggleState()); };
     langBtn.onClick = [this] { proc.setJapanese (! proc.isJapanese()); refreshTexts(); };
-    stageBox.onChange = [this] { refreshTexts(); };
+    saveSlotBtn.onClick = [this] { proc.saveSlot(); repaint(); };
+
+    addChildComponent (methodPanel);
+    for (int i = 0; i < 3; ++i)
+    {
+        auto& b = methodBtns[(size_t) i];
+        b.onClick = [this, i] { proc.chooseMethod (i); selectBand (0); resized(); repaint(); };
+        addChildComponent (b);
+    }
 
     const char* monNames[4] = { "Clean", "Dirty", "Processed", "Delta" };
     for (int i = 0; i < 4; ++i)
     {
         auto& b = monBtns[(size_t) i];
         b.setButtonText (monNames[i]);
-        b.setClickingTogglesState (false);
         b.onClick = [this, i] { if (auto* pr = proc.apvts.getParameter (pid::monitor)) pr->setValueNotifyingHost (pr->convertTo0to1 ((float) i)); };
         addAndMakeVisible (b);
     }
@@ -277,16 +308,20 @@ CleanupEditor::CleanupEditor (CleanupProcessor& p)
     auto setupKnob = [this] (juce::Slider& s)
     {
         s.setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag);
-        s.setTextBoxStyle (juce::Slider::TextBoxBelow, false, 72, 18);
-        addAndMakeVisible (s);
+        s.setTextBoxStyle (juce::Slider::TextBoxBelow, false, 74, 18);
+        addChildComponent (s);
     };
-    for (auto* s : { &hpfFreq, &lpfFreq, &outGain, &bFreq, &bGain, &bQ }) setupKnob (*s);
-    for (auto* t : { &hpfOn, &lpfOn, &bandOn }) addAndMakeVisible (*t);
-    hpfOnAtt   = std::make_unique<BA> (proc.apvts, pid::hpfOn, hpfOn);
-    lpfOnAtt   = std::make_unique<BA> (proc.apvts, pid::lpfOn, lpfOn);
-    hpfFreqAtt = std::make_unique<SA> (proc.apvts, pid::hpfFreq, hpfFreq);
-    lpfFreqAtt = std::make_unique<SA> (proc.apvts, pid::lpfFreq, lpfFreq);
-    outAtt     = std::make_unique<SA> (proc.apvts, pid::outGain, outGain);
+    for (auto* s : { &hpfFreq, &lpfFreq, &bFreq, &bGain, &bQ }) setupKnob (*s);
+    setupKnob (outGain); outGain.setVisible (true);
+    for (auto* t : { &hpfOn, &lpfOn, &bandOn }) addChildComponent (*t);
+    for (auto* c : { &hpfSlope, &lpfSlope }) { c->addItemList ({ "6 dB/oct", "12 dB/oct", "24 dB/oct", "48 dB/oct" }, 1); addChildComponent (*c); }
+    hpfOnAtt    = std::make_unique<BA> (proc.apvts, pid::hpfOn, hpfOn);
+    lpfOnAtt    = std::make_unique<BA> (proc.apvts, pid::lpfOn, lpfOn);
+    hpfFreqAtt  = std::make_unique<SA> (proc.apvts, pid::hpfFreq, hpfFreq);
+    lpfFreqAtt  = std::make_unique<SA> (proc.apvts, pid::lpfFreq, lpfFreq);
+    hpfSlopeAtt = std::make_unique<CA> (proc.apvts, pid::hpfSlope, hpfSlope);
+    lpfSlopeAtt = std::make_unique<CA> (proc.apvts, pid::lpfSlope, lpfSlope);
+    outAtt      = std::make_unique<SA> (proc.apvts, pid::outGain, outGain);
 
     for (int b = 0; b < cl::kNumBands; ++b)
     {
@@ -295,29 +330,64 @@ CleanupEditor::CleanupEditor (CleanupProcessor& p)
         bt.setRadioGroupId (77);
         bt.setClickingTogglesState (true);
         bt.onClick = [this, b] { selectBand (b); };
-        addAndMakeVisible (bt);
+        addChildComponent (bt);
     }
-    for (auto* l : { &lHpf, &lLpf, &lBand, &lFreq, &lGain, &lQ, &lOut })
+    for (auto* l : { &lFreq, &lGain, &lQ, &lOut, &lHpfF, &lLpfF })
     {
         l->setColour (juce::Label::textColourId, kMuted);
         l->setFont (uiFont (11.0f, true));
         l->setJustificationType (juce::Justification::centred);
-        addAndMakeVisible (*l);
+        addChildComponent (*l);
     }
-    lFreq.setText ("Freq", juce::dontSendNotification); lGain.setText ("Gain", juce::dontSendNotification);
-    lQ.setText ("Q", juce::dontSendNotification);       lOut.setText ("Output", juce::dontSendNotification);
+    lOut.setVisible (true);
 
+    refreshMissionBox();
     selectBand (0);
     refreshTexts();
-    setSize (1000, 680);
+    setSize (1040, 720);
     startTimerHz (30);
 }
 
 CleanupEditor::~CleanupEditor() { stopTimer(); }
 
+bool CleanupEditor::needsMethodChoice() const
+{
+    const auto& m = proc.mission();
+    return m.method != cl::MethodQ::None && m.method != cl::MethodQ::MultiAnswer && proc.getMethodChoice() < 0;
+}
+
+juce::String CleanupEditor::toolSignature() const
+{
+    const auto t = proc.getTools();
+    return juce::String (proc.getMissionIndex()) + "/" + juce::String (proc.getMethodChoice()) + "/" + juce::String ((int) t.hpf) + juce::String ((int) t.lpf)
+           + "/" + juce::String (t.nBands) + "/" + juce::String (t.lockedSlope) + "/" + juce::String (t.lockedQ) + (ja() ? "ja" : "en");
+}
+
+void CleanupEditor::refreshMissionBox()
+{
+    missionBox.clear (juce::dontSendNotification);
+    const auto& ms = cl::missions();
+    char lastGroup = 0;
+    for (int i = 0; i < (int) ms.size(); ++i)
+    {
+        const char grp = ms[(size_t) i].code[0];
+        if (grp != lastGroup)
+        {
+            static const char* hj[3] = { "1. 道具を1つに限定", "2. 量で方法を選ぶ", "3. 自由練習" };
+            static const char* he[3] = { "1. One tool only", "2. Choose the method", "3. Free practice" };
+            const int gi = juce::jlimit (0, 2, grp - '1');
+            missionBox.addSectionHeading (tr (hj[gi], he[gi]));
+            lastGroup = grp;
+        }
+        missionBox.addItem (u8 (ms[(size_t) i].code) + "  " + tr (ms[(size_t) i].titleJa, ms[(size_t) i].titleEn), i + 1);
+    }
+    missionBox.setSelectedId (proc.getMissionIndex() + 1, juce::dontSendNotification);
+}
+
 void CleanupEditor::selectBand (int b)
 {
-    selBand = juce::jlimit (0, cl::kNumBands - 1, b);
+    const int nb = std::max (1, proc.getTools().nBands);
+    selBand = juce::jlimit (0, nb - 1, b);
     bandBtns[(size_t) selBand].setToggleState (true, juce::dontSendNotification);
     rebindBandControls();
     spectrum.repaint();
@@ -330,17 +400,28 @@ void CleanupEditor::rebindBandControls()
     bFreqAtt  = std::make_unique<SA> (proc.apvts, bandId (selBand, "Freq"), bFreq);
     bGainAtt  = std::make_unique<SA> (proc.apvts, bandId (selBand, "Gain"), bGain);
     bQAtt     = std::make_unique<SA> (proc.apvts, bandId (selBand, "Q"), bQ);
-    lBand.setText (tr ("バンド ", "Band ") + juce::String (selBand + 1), juce::dontSendNotification);
 }
 
 void CleanupEditor::refreshTexts()
 {
-    newBtn.setButtonText (tr ("新しい課題", "New Challenge"));
+    retryBtn.setButtonText (tr ("やり直し", "Retry"));
+    nextBtn.setButtonText (tr ("次へ ▶", "Next ▶"));
     revealBtn.setButtonText (tr ("答え合わせ", "Reveal"));
-    langBtn.setButtonText (proc.isJapanese() ? "EN" : "JA");
-    lHpf.setText (tr ("ローカット", "Low Cut"), juce::dontSendNotification);
-    lLpf.setText (tr ("ハイカット", "High Cut"), juce::dontSendNotification);
-    lBand.setText (tr ("バンド ", "Band ") + juce::String (selBand + 1), juce::dontSendNotification);
+    langBtn.setButtonText (ja() ? "EN" : "JA");
+    saveSlotBtn.setButtonText (tr ("この案を保存", "Save this answer"));
+    hpfOn.setButtonText (tr ("ローカット", "Low cut"));
+    lpfOn.setButtonText (tr ("ハイカット", "High cut"));
+    bandOn.setButtonText ("On");
+    lFreq.setText (tr ("周波数", "Freq"), juce::dontSendNotification);
+    lGain.setText (tr ("量", "Gain"), juce::dontSendNotification);
+    lQ.setText ("Q", juce::dontSendNotification);
+    lOut.setText (tr ("出力", "Output"), juce::dontSendNotification);
+    lHpfF.setText (tr ("カット周波数", "Cutoff"), juce::dontSendNotification);
+    lLpfF.setText (tr ("カット周波数", "Cutoff"), juce::dontSendNotification);
+    const auto opts = cl::methodOptions (proc.mission().method);
+    for (int i = 0; i < 3; ++i) methodBtns[(size_t) i].setButtonText (tr (opts[(size_t) i].ja, opts[(size_t) i].en));
+    refreshMissionBox();
+    resized();
     repaint();
 }
 
@@ -352,96 +433,199 @@ void CleanupEditor::timerCallback()
     if (demoBox.getSelectedItemIndex() != dv) demoBox.setSelectedItemIndex (dv, juce::dontSendNotification);
     demoBox.setEnabled (proc.apvts.getRawParameterValue (pid::source)->load() > 0.5f);
     if (revealBtn.getToggleState() != proc.isRevealed()) revealBtn.setToggleState (proc.isRevealed(), juce::dontSendNotification);
+    if (missionBox.getSelectedId() != proc.getMissionIndex() + 1) missionBox.setSelectedId (proc.getMissionIndex() + 1, juce::dontSendNotification);
+    const auto sig = toolSignature();
+    if (sig != lastToolSig) { lastToolSig = sig; refreshTexts(); }
     spectrum.repaint();
-    repaint (scoreArea);
+    repaint (resultArea);
+    repaint (cardArea);
 }
 
+//==============================================================================
 void CleanupEditor::resized()
 {
     auto r = getLocalBounds().reduced (12);
-    headerArea = r.removeFromTop (40);
+    headerArea = r.removeFromTop (38);
     {
         auto h = headerArea;
-        h.removeFromLeft (250); // title
-        langBtn.setBounds (h.removeFromRight (44).reduced (2, 6));
-        h.removeFromRight (6);
-        demoBox.setBounds (h.removeFromRight (120).reduced (2, 6));
-        sourceBox.setBounds (h.removeFromRight (90).reduced (2, 6));
-        h.removeFromRight (10);
-        revealBtn.setBounds (h.removeFromRight (100).reduced (2, 6));
-        newBtn.setBounds (h.removeFromRight (110).reduced (2, 6));
-        stageBox.setBounds (h.removeFromRight (170).reduced (2, 6));
+        h.removeFromLeft (252); // title
+        langBtn.setBounds (h.removeFromRight (42).reduced (2, 5));
+        h.removeFromRight (4);
+        demoBox.setBounds (h.removeFromRight (128).reduced (2, 5));
+        sourceBox.setBounds (h.removeFromRight (86).reduced (2, 5));
+        h.removeFromRight (12);
+        revealBtn.setBounds (h.removeFromRight (96).reduced (2, 5));
+        nextBtn.setBounds (h.removeFromRight (78).reduced (2, 5));
+        retryBtn.setBounds (h.removeFromRight (86).reduced (2, 5));
+        missionBox.setBounds (h.reduced (2, 5));
     }
-    auto monRow = r.removeFromTop (30);
-    for (int i = 0; i < 4; ++i) monBtns[(size_t) i].setBounds (monRow.removeFromLeft (96).reduced (2, 2));
+    r.removeFromTop (4);
+    cardArea = r.removeFromTop (78);
+    {
+        auto mon = cardArea.reduced (10, 8).removeFromRight (330);
+        mon.removeFromTop (20);
+        auto row = mon.removeFromTop (30);
+        const int bw = row.getWidth() / 4;
+        for (auto& b : monBtns) b.setBounds (row.removeFromLeft (bw).reduced (2));
+    }
     r.removeFromTop (6);
 
-    auto bottom = r.removeFromBottom (210);
+    auto bottom = r.removeFromBottom (222);
     spectrum.setBounds (r.reduced (0, 2));
 
-    bottom.removeFromTop (10);
-    scoreArea = bottom.removeFromRight (380);
-    auto ctrl = bottom;
+    // method question overlay / answer slot tabs
+    const auto& m = proc.mission();
+    const bool ask = needsMethodChoice();
+    const bool multi = m.method == cl::MethodQ::MultiAnswer;
+    for (auto& b : methodBtns) { b.setVisible (ask || multi); b.setClickingTogglesState (false); }
+    saveSlotBtn.setVisible (multi);
+    methodPanel.setVisible (ask);
+    if (ask)
+    {
+        methodArea = spectrum.getBounds().withSizeKeepingCentre (560, 230);
+        methodPanel.setBounds (methodArea);
+        methodPanel.title = tr ("STEP 1　方法を選ぶ", "STEP 1   Choose the method");
+        methodPanel.body = tr (m.hintJa, m.hintEn);
+        methodPanel.repaint();
+        auto a = methodArea.reduced (20, 14);
+        a.removeFromTop (64);
+        for (auto& b : methodBtns) { b.setBounds (a.removeFromTop (44).reduced (0, 4)); }
+    }
+    else if (multi)
+    {
+        methodArea = spectrum.getBounds().reduced (10).removeFromTop (34).removeFromLeft (520);
+        auto a = methodArea;
+        for (int i = 0; i < 3; ++i) { methodBtns[(size_t) i].setBounds (a.removeFromLeft (128).reduced (2)); methodBtns[(size_t) i].setToggleState (proc.getMethodChoice() == i, juce::dontSendNotification); }
+        a.removeFromLeft (6);
+        saveSlotBtn.setBounds (a.reduced (2));
+    }
+    else methodArea = {};
 
-    auto col = [&] (int w) { auto c = ctrl.removeFromLeft (w); ctrl.removeFromLeft (8); return c; };
-    {   // filters
-        auto c = col (190);
-        lHpf.setBounds (c.removeFromTop (16));
-        auto row = c.removeFromTop (90);
-        auto left = row.removeFromLeft (84);
-        hpfOn.setBounds (left.removeFromTop (24)); hpfSlope.setBounds (left.removeFromTop (26).reduced (0, 2));
-        hpfFreq.setBounds (row);
-        lLpf.setBounds (c.removeFromTop (16));
-        row = c.removeFromTop (90);
-        left = row.removeFromLeft (84);
-        lpfOn.setBounds (left.removeFromTop (24)); lpfSlope.setBounds (left.removeFromTop (26).reduced (0, 2));
-        lpfFreq.setBounds (row);
-    }
-    {   // band
-        auto c = col (300);
+    bottom.removeFromTop (8);
+    resultArea = bottom.removeFromRight (420);
+    bottom.removeFromRight (8);
+    toolsArea = bottom;
+    layoutTools (toolsArea);
+}
+
+void CleanupEditor::layoutTools (juce::Rectangle<int> area)
+{
+    const auto t = proc.getTools();
+    const std::initializer_list<juce::Component*> all { &hpfOn, &hpfFreq, &hpfSlope, &lHpfF, &lpfOn, &lpfFreq, &lpfSlope, &lLpfF,
+                                                        &bandOn, &bFreq, &bGain, &bQ, &lFreq, &lGain, &lQ };
+    for (auto* c : all)
+        c->setVisible (false);
+    for (auto& b : bandBtns) b.setVisible (false);
+    hpfArea = lpfArea = bandArea = {};
+
+    auto a = area.reduced (8);
+    auto outCol = a.removeFromRight (84);
+    lOut.setBounds (outCol.removeFromTop (34).removeFromBottom (16));
+    outGain.setBounds (outCol.removeFromTop (110));
+
+    auto filterPanel = [&] (juce::Rectangle<int>& dst, juce::ToggleButton& on, juce::Slider& f, juce::ComboBox& slope, juce::Label& lf, bool slopeLocked)
+    {
+        dst = a.removeFromLeft (200);
+        a.removeFromLeft (10);
+        auto c = dst.reduced (8);
+        c.removeFromTop (18); // header painted
+        auto row = c;
+        auto left = row.removeFromLeft (92);
+        on.setBounds (left.removeFromTop (26)); on.setVisible (true);
+        left.removeFromTop (6);
+        slope.setBounds (left.removeFromTop (26)); slope.setVisible (true); slope.setEnabled (! slopeLocked);
+        lf.setBounds (row.removeFromTop (16)); lf.setVisible (true);
+        f.setBounds (row.removeFromTop (112)); f.setVisible (true);
+    };
+    if (t.hpf) filterPanel (hpfArea, hpfOn, hpfFreq, hpfSlope, lHpfF, t.lockedSlope >= 0);
+    if (t.lpf) filterPanel (lpfArea, lpfOn, lpfFreq, lpfSlope, lLpfF, false);
+
+    if (t.nBands > 0)
+    {
+        bandArea = a.removeFromLeft (std::min (a.getWidth(), 330));
+        auto c = bandArea.reduced (8);
+        c.removeFromTop (18);
         auto top = c.removeFromTop (26);
-        lBand.setBounds (top.removeFromLeft (70));
-        for (auto& b : bandBtns) b.setBounds (top.removeFromLeft (30).reduced (1));
-        bandOn.setBounds (top.reduced (4, 0));
-        c.removeFromTop (8);
-        auto labels = c.removeFromTop (16);
+        if (t.nBands > 1)
+            for (int b = 0; b < t.nBands; ++b) { bandBtns[(size_t) b].setBounds (top.removeFromLeft (30).reduced (1)); bandBtns[(size_t) b].setVisible (true); }
+        bandOn.setBounds (top.removeFromRight (60)); bandOn.setVisible (true);
+        c.removeFromTop (6);
+        const bool showQ = t.lockedQ <= 0.0f;
         const int w = c.getWidth() / 3;
+        auto labels = c.removeFromTop (16);
         lFreq.setBounds (labels.removeFromLeft (w)); lGain.setBounds (labels.removeFromLeft (w)); lQ.setBounds (labels);
-        bFreq.setBounds (c.removeFromLeft (w).withHeight (110));
-        bGain.setBounds (c.removeFromLeft (w).withHeight (110));
-        bQ.setBounds (c.withHeight (110));
-    }
-    {   // output
-        auto c = col (80);
-        lOut.setBounds (c.removeFromTop (16));
-        outGain.setBounds (c.removeFromTop (100));
+        lFreq.setVisible (true); lGain.setVisible (true); lQ.setVisible (true);
+        lQ.setText (showQ ? juce::String ("Q") : tr ("Q（固定）", "Q (fixed)"), juce::dontSendNotification);
+        bFreq.setBounds (c.removeFromLeft (w).withHeight (112)); bFreq.setVisible (true);
+        bGain.setBounds (c.removeFromLeft (w).withHeight (112)); bGain.setVisible (true);
+        bQ.setBounds (c.withHeight (112)); bQ.setVisible (true); bQ.setEnabled (showQ);
     }
 }
 
+//==============================================================================
 void CleanupEditor::paint (juce::Graphics& g)
 {
     g.fillAll (kBg);
     auto h = headerArea;
-    g.setColour (kText); g.setFont (uiFont (20.0f, true));
-    g.drawText ("CLEANUP LAB", h.removeFromLeft (150), juce::Justification::centredLeft);
-    g.setColour (kMuted); g.setFont (uiFont (11.0f));
-    g.drawText ("by Johan Plus Kei", h.removeFromLeft (110), juce::Justification::centredLeft);
-    paintScorePanel (g, scoreArea);
+    g.setColour (kText); g.setFont (uiFont (19.0f, true));
+    g.drawText ("CLEANUP LAB", h.removeFromLeft (140), juce::Justification::centredLeft);
+    g.setColour (kMuted); g.setFont (uiFont (10.5f));
+    g.drawText ("by Johan Plus Kei", h.removeFromLeft (100), juce::Justification::centredLeft);
+
+    paintMissionCard (g, cardArea);
+    paintToolHeaders (g);
+    paintResultPanel (g, resultArea);
 }
 
-juce::String CleanupEditor::lessonText() const
+void CleanupEditor::paintMissionCard (juce::Graphics& g, juce::Rectangle<int> area)
 {
-    if (proc.getStage() == 0)
-        return tr ("Dirty と Clean を切り替え、低域のゴロゴロ／高域のサーッを聴き分けます。HPF/LPF は汚れの帯域ぎりぎりに。上げすぎると「削りすぎ」が増えます。",
-                   "Switch Dirty/Clean to hear the low rumble or the hiss. Put the HPF/LPF just at the edge of the problem; going too far adds over-cut.");
-    return tr ("+10dB・Q4前後のブーストで周波数を探し、見つけたらカットに反転。量は汚れと同じくらいが正解。ハムは Q80 以上の深いノッチを倍音ごとに。Delta で削った成分だけを確認。",
-               "Sweep with a +10 dB, Q≈4 boost, then flip it to a cut. Cut about as much as the problem. For hum, notch each harmonic with Q ≥ 80. Use Delta to hear what you removed.");
+    g.setColour (kPanel); g.fillRoundedRectangle (area.toFloat(), 6.0f);
+    const auto& m = proc.mission();
+    auto a = area.reduced (12, 8);
+    a.removeFromRight (340);
+    auto top = a.removeFromTop (22);
+    g.setColour (kGold); g.setFont (uiFont (15.0f, true));
+    g.drawText (u8 (m.code), top.removeFromLeft (38), juce::Justification::centredLeft);
+    g.setColour (kText);
+    g.drawText (tr (m.titleJa, m.titleEn), top, juce::Justification::centredLeft);
+    g.setFont (uiFont (12.5f, true)); g.setColour (kText.withAlpha (0.92f));
+    g.drawText (tr ("目標：", "Goal: ") + tr (m.goalJa, m.goalEn), a.removeFromTop (20), juce::Justification::centredLeft);
+    g.setFont (uiFont (11.5f)); g.setColour (kMuted);
+    if (! needsMethodChoice())
+        g.drawFittedText (tr (m.hintJa, m.hintEn), a, juce::Justification::topLeft, 2);
+
+    auto mon = area.reduced (10, 8).removeFromRight (330);
+    g.setColour (kMuted); g.setFont (uiFont (11.0f, true));
+    g.drawText (tr ("聴く（切り替えて比べる）", "Listen (switch to compare)"), mon.removeFromTop (16), juce::Justification::centredLeft);
 }
 
+void CleanupEditor::paintToolHeaders (juce::Graphics& g)
+{
+    g.setColour (kPanel); g.fillRoundedRectangle (toolsArea.toFloat(), 6.0f);
+    g.setFont (uiFont (11.5f, true));
+    auto header = [&] (juce::Rectangle<int> r, const juce::String& s)
+    {
+        if (r.isEmpty()) return;
+        g.setColour (kLine); g.drawRoundedRectangle (r.toFloat().reduced (2), 5.0f, 1.0f);
+        g.setColour (kAccent); g.drawText (s, r.reduced (10, 4).removeFromTop (16), juce::Justification::centredLeft);
+    };
+    const auto t = proc.getTools();
+    header (hpfArea, tr ("ローカット（HPF）", "Low cut (HPF)") + (t.lockedSlope >= 0 ? tr ("　スロープ固定", "  slope fixed") : juce::String()));
+    header (lpfArea, tr ("ハイカット（LPF）", "High cut (LPF)"));
+    header (bandArea, t.nBands > 1 ? tr ("ベル／ノッチ　バンド ", "Bell / notch  band ") + juce::String (selBand + 1)
+                                   : tr ("ベル（1つ）", "Bell (one)"));
+    if (t.nBands == 0 && ! t.hpf && ! t.lpf)
+    {
+        g.setColour (kMuted); g.setFont (uiFont (12.0f));
+        g.drawFittedText (tr ("方法を選ぶと、使える道具がここに出ます。", "Choose a method and its tool appears here."), toolsArea.reduced (20), juce::Justification::centred, 2);
+    }
+}
+
+//==============================================================================
 juce::String CleanupEditor::revealText() const
 {
     const auto p = proc.readChainParams();
-    const bool ja = proc.isJapanese();
+    const bool isJa = ja();
     juce::StringArray lines;
     for (const auto& it : proc.getChallenge().items)
     {
@@ -454,87 +638,191 @@ juce::String CleanupEditor::revealText() const
                     const double o = std::abs (std::log2 (p.bFreq[(size_t) b] / it.freq));
                     if (o < bestOct && o <= 1.0) { bestOct = o; best = b; }
                 }
-            juce::String s = juce::String::fromUTF8 (peakName (it.category, ja)) + ": " + fmtHz (it.freq) + " +" + juce::String (it.gainDb, 1) + "dB Q" + juce::String (it.q, 1);
+            juce::String s = u8 (peakName (it.category, isJa)) + ": " + fmtHz (it.freq) + " +" + juce::String (it.gainDb, 1) + "dB Q" + juce::String (it.q, 1);
             if (best >= 0)
             {
                 const double dOct = std::log2 (p.bFreq[(size_t) best] / it.freq);
                 const double dDb = p.bGain[(size_t) best] + it.gainDb;
                 const bool ok = std::abs (dOct) <= 1.0 / 6.0 && std::abs (dDb) <= 1.5;
-                s << "  →  #" << (best + 1) << " " << (dOct >= 0 ? "+" : "") << juce::String (dOct, 2) << "oct, "
-                  << (dDb >= 0 ? "+" : "") << juce::String (dDb, 1) << "dB " << juce::String::fromUTF8 (ok ? "✓" : "×");
+                s << "  ->  #" << (best + 1) << " " << (dOct >= 0 ? "+" : "") << juce::String (dOct, 2) << "oct, "
+                  << (dDb >= 0 ? "+" : "") << juce::String (dDb, 1) << "dB " << u8 (ok ? "✓" : "×");
             }
-            else s << juce::String::fromUTF8 (ja ? "  →  未処理" : "  →  untreated");
+            else s << u8 (isJa ? "  ->  未処理" : "  ->  untreated");
             lines.add (s);
         }
         else if (it.type == cl::DirtType::Hum)
-        {
-            int hit = 0;
-            for (int h = 1; h <= (int) it.q; ++h)
-                for (int b = 0; b < cl::kNumBands; ++b)
-                    if (p.bOn[(size_t) b] && p.bGain[(size_t) b] < -6.0f && std::abs (std::log2 (p.bFreq[(size_t) b] / (it.freq * h))) < 0.03) { ++hit; break; }
-            lines.add (juce::String::fromUTF8 (ja ? "ハム " : "Hum ") + juce::String ((int) it.freq) + "Hz ×" + juce::String ((int) it.q)
-                       + juce::String::fromUTF8 (ja ? "  →  ノッチ " : "  →  notched ") + juce::String (hit) + "/" + juce::String ((int) it.q));
-        }
+            lines.add (u8 (isJa ? "ハム " : "Hum ") + juce::String ((int) it.freq) + "Hz  x" + juce::String ((int) it.q) + u8 (isJa ? "（倍音を含む）" : " (with harmonics)"));
         else if (it.type == cl::DirtType::Rumble)
-            lines.add (juce::String::fromUTF8 (ja ? "ランブル ≤ " : "Rumble ≤ ") + fmtHz (it.freq) + "  →  HPF " + (p.hpfOn ? fmtHz (p.hpfFreq) : juce::String ("off")));
+            lines.add (u8 (isJa ? "ランブル ≤ " : "Rumble ≤ ") + fmtHz (it.freq) + "  ->  " + (p.hpfOn ? tr ("ローカット ", "Low cut ") + fmtHz (p.hpfFreq) : juce::String ("-")));
         else if (it.type == cl::DirtType::Hiss)
-            lines.add (juce::String::fromUTF8 (ja ? "ヒス ≥ " : "Hiss ≥ ") + fmtHz (it.freq) + "  →  LPF " + (p.lpfOn ? fmtHz (p.lpfFreq) : juce::String ("off")));
+            lines.add (u8 (isJa ? "高域ノイズ ≥ " : "HF noise ≥ ") + fmtHz (it.freq) + "  ->  " + (p.lpfOn ? tr ("ハイカット ", "High cut ") + fmtHz (p.lpfFreq) : juce::String ("-")));
     }
     return lines.joinIntoString ("\n");
 }
 
-void CleanupEditor::paintScorePanel (juce::Graphics& g, juce::Rectangle<int> area)
+void CleanupEditor::paintResultPanel (juce::Graphics& g, juce::Rectangle<int> area)
 {
     g.setColour (kPanel); g.fillRoundedRectangle (area.toFloat(), 6.0f);
-    auto r = area.reduced (12, 8);
-    const auto& s = proc.getScore();
+    auto r = area.reduced (14, 10);
+    const auto& m = proc.mission();
+    const auto& res = proc.getResult();
+    const bool isJa = ja();
 
-    auto top = r.removeFromTop (54);
-    if (! s.valid)
+    // header: STEP / status
+    auto head = r.removeFromTop (22);
+    g.setFont (uiFont (12.5f, true)); g.setColour (kGold);
+    g.drawText (tr ("判定", "Result"), head, juce::Justification::centredLeft);
+
+    if (needsMethodChoice())
     {
-        g.setColour (kMuted); g.setFont (uiFont (13.0f, true));
-        g.drawText (tr ("解析中… 再生してください (", "Analysing… play audio (") + juce::String (s.analysedSeconds, 1) + " / 2.0 s)", top, juce::Justification::centredLeft);
+        g.setColour (kMuted); g.setFont (uiFont (12.0f));
+        g.drawFittedText (tr ("まず上の画面で方法を選んでください。", "First choose the method above."), r, juce::Justification::topLeft, 3);
+        return;
+    }
+
+    // badge
+    if (res.valid)
+    {
+        const juce::String badge = res.pass ? tr ("合格 ✓", "PASS ✓") : tr ("まだ", "Not yet");
+        g.setColour (res.pass ? kPass : juce::Colours::orange);
+        g.setFont (uiFont (14.0f, true));
+        g.drawText (badge + "   " + juce::String ((int) std::round (res.score)) + tr (" 点", " pts"), head, juce::Justification::centredRight);
+    }
+
+    if (! res.valid)
+    {
+        g.setColour (kMuted); g.setFont (uiFont (12.5f));
+        g.drawFittedText (tr ("解析中… 再生してください（", "Analysing… play audio (") + juce::String (res.analysedSeconds, 1) + " / 2.0 s)\n"
+                          + tr ("DAW の素材がない時は、右上の Input を Demo に切り替えると内蔵素材で練習できます。",
+                               "No material? Switch Input to Demo (top right) to practise with the built-in loop."),
+                          r, juce::Justification::topLeft, 4);
+        return;
+    }
+
+    auto meter = [&] (juce::Rectangle<int> row, const juce::String& label, float value, float maxV, float mark, bool higherIsBetter, const juce::String& txt)
+    {
+        g.setColour (kText); g.setFont (uiFont (11.5f, true));
+        g.drawText (label, row.removeFromTop (16), juce::Justification::centredLeft);
+        auto bar = row.removeFromTop (14).toFloat();
+        g.setColour (kLine); g.fillRoundedRectangle (bar, 3.0f);
+        const bool ok = higherIsBetter ? value >= mark : value <= mark;
+        g.setColour (ok ? kPass : (higherIsBetter ? juce::Colours::orange : kWarn));
+        g.fillRoundedRectangle (bar.withWidth (bar.getWidth() * juce::jlimit (0.0f, 1.0f, value / maxV)), 3.0f);
+        const float mx = bar.getX() + bar.getWidth() * juce::jlimit (0.0f, 1.0f, mark / maxV);
+        g.setColour (kGold); g.fillRect (mx - 1.0f, bar.getY() - 3.0f, 2.0f, bar.getHeight() + 6.0f);
+        g.setColour (kMuted); g.setFont (uiFont (11.0f));
+        g.drawText (txt, row.removeFromTop (15), juce::Justification::centredLeft);
+    };
+
+    if (m.method == cl::MethodQ::MultiAnswer)
+    {
+        const auto& slots = proc.getSlots();
+        const auto opts = cl::methodOptions (m.method);
+        g.setFont (uiFont (11.5f, true)); g.setColour (kMuted);
+        auto hdr = r.removeFromTop (18);
+        g.drawText (tr ("案", "Answer"), hdr.removeFromLeft (130), juce::Justification::centredLeft);
+        g.drawText (tr ("ノイズ低減", "Reduction"), hdr.removeFromLeft (100), juce::Justification::centredLeft);
+        g.drawText (tr ("本体の変化", "Change"), hdr, juce::Justification::centredLeft);
+        for (int i = 0; i < 3; ++i)
+        {
+            auto row = r.removeFromTop (20);
+            const auto& s = slots[(size_t) i];
+            const bool cur = proc.getMethodChoice() == i;
+            g.setColour (cur ? kAccent : kText); g.setFont (uiFont (12.0f, cur));
+            g.drawText (tr (opts[(size_t) i].ja, opts[(size_t) i].en), row.removeFromLeft (130), juce::Justification::centredLeft);
+            const auto& n = s.saved ? s.noise : res.noise;
+            g.setColour (s.saved ? kText : kMuted);
+            g.drawText ((s.saved || cur) ? "-" + juce::String (n.reductionDb, 1) + " dB" + (s.saved ? "" : " *") : juce::String ("—"), row.removeFromLeft (100), juce::Justification::centredLeft);
+            g.drawText ((s.saved || cur) ? juce::String (n.damageDb, 2) + " dB" : juce::String ("—"), row, juce::Justification::centredLeft);
+        }
+        g.setColour (kMuted); g.setFont (uiFont (10.5f));
+        g.drawText (tr ("* は保存前の現在値", "* = current, not saved yet"), r.removeFromTop (16), juce::Justification::centredLeft);
+        if (slots[0].saved && slots[1].saved && slots[2].saved)
+        {
+            auto bestFor = [&] (float target, float maxDmg) -> int
+            {
+                int best = -1; float bestDmg = 1.0e9f;
+                for (int i = 0; i < 3; ++i)
+                {
+                    const auto& n = slots[(size_t) i].noise;
+                    if (n.reductionDb >= target && n.damageDb <= maxDmg && n.damageDb < bestDmg) { bestDmg = n.damageDb; best = i; }
+                }
+                return best;
+            };
+            const int light = bestFor (6.0f, 1.0f), deep = bestFor (20.0f, 1.5f);
+            auto name = [&] (int i) { return i < 0 ? tr ("条件内で届いた案なし（本体を削りすぎ）", "none within the limit") : tr (opts[(size_t) i].ja, opts[(size_t) i].en); };
+            g.setColour (kGold); g.setFont (uiFont (12.0f, true));
+            g.drawText (tr ("軽く（-6dB・変化1.0dB以内）なら：", "Gentle (-6 dB, change ≤1.0): ") + name (light), r.removeFromTop (18), juce::Justification::centredLeft);
+            g.drawText (tr ("深く（-20dB・変化1.5dB以内）なら：", "Deep (-20 dB, change ≤1.5): ") + name (deep), r.removeFromTop (18), juce::Justification::centredLeft);
+            g.setColour (kMuted); g.setFont (uiFont (10.5f));
+            g.drawFittedText (tr ("同じ低減量なら、本体の変化が小さい案が良い案です。", "For the same reduction, the answer that changes the source least wins."), r, juce::Justification::topLeft, 2);
+        }
+        return;
+    }
+
+    if (m.goal == cl::Goal::ReduceNoise)
+    {
+        const auto& n = res.noise;
+        meter (r.removeFromTop (48), tr ("ノイズ低減", "Noise reduction"), std::max (0.0f, n.reductionDb), 30.0f, m.targetDb, true,
+               "-" + juce::String (std::max (0.0f, n.reductionDb), 1) + " dB   " + tr ("目標 -", "target -") + juce::String (m.targetDb, 0) + " dB");
+        r.removeFromTop (4);
+        meter (r.removeFromTop (48), tr ("本体の変化（40Hz〜12.5kHz の最大）", "Change to the source (max, 40 Hz–12.5 kHz)"), n.damageDb, 6.0f, m.maxDamageDb, false,
+               juce::String (n.damageDb, 2) + " dB @ " + fmtHz (n.damageFreq) + "   " + tr ("許容 ", "allowed ") + juce::String (m.maxDamageDb, 1) + " dB"
+               + (n.boostDb > 1.0f ? tr ("   ブースト過多 +", "   boosted +") + juce::String (n.boostDb, 1) + " dB" : juce::String()));
     }
     else
     {
-        const juce::Colour sc = s.score >= 85 ? kAccent : (s.score >= 60 ? juce::Colours::orange : kDirty);
-        g.setColour (sc); g.setFont (uiFont (40.0f, true));
-        g.drawText (juce::String ((int) std::round (s.score)), top.removeFromLeft (80), juce::Justification::centredLeft);
-        g.setFont (uiFont (11.5f));
-        g.setColour (kText);
-        g.drawText (tr ("処理前 ", "Before ") + juce::String ((int) std::round (s.beforeScore)), top.removeFromTop (18), juce::Justification::left);
-        g.setColour (kDirty);
-        g.drawText (tr ("残り汚れ ", "Residual ") + juce::String (s.residualDb, 1) + " dB", top.removeFromTop (18), juce::Justification::left);
-        g.setColour (kWarn);
-        g.drawText (tr ("削りすぎ ", "Over-cut ") + juce::String (s.overDb, 1) + " dB", top.removeFromTop (18), juce::Justification::left);
-    }
+        const auto& s = res.match;
+        auto top = r.removeFromTop (40);
+        const juce::Colour sc = s.score >= m.passScore ? kPass : (s.score >= 60 ? juce::Colours::orange : kDirty);
+        g.setColour (sc); g.setFont (uiFont (34.0f, true));
+        g.drawText (juce::String ((int) std::round (s.score)), top.removeFromLeft (76), juce::Justification::centredLeft);
+        g.setFont (uiFont (11.0f));
+        g.setColour (kText); g.drawText (tr ("処理前 ", "Before ") + juce::String ((int) std::round (s.beforeScore)) + tr ("　合格 ", "   pass ") + juce::String ((int) m.passScore), top.removeFromTop (14), juce::Justification::left);
+        g.setColour (kDirty); g.drawText (tr ("残り汚れ ", "Residual ") + juce::String (s.residualDb, 1) + " dB", top.removeFromTop (13), juce::Justification::left);
+        g.setColour (kWarn);  g.drawText (tr ("削りすぎ ", "Over-cut ") + juce::String (s.overDb, 1) + " dB", top.removeFromTop (13), juce::Justification::left);
 
-    // band error bars: up = problem left (red), down = over-cut (blue)
-    auto bars = r.removeFromTop (46);
-    const float mid = (float) bars.getCentreY();
-    const float bw = (float) bars.getWidth() / cl::kNumScoreBands;
-    g.setColour (kLine); g.drawHorizontalLine ((int) mid, (float) bars.getX(), (float) bars.getRight());
-    if (s.valid)
+        auto bars = r.removeFromTop (40);
+        const float mid = (float) bars.getCentreY();
+        const float bw = (float) bars.getWidth() / cl::kNumScoreBands;
+        g.setColour (kLine); g.drawHorizontalLine ((int) mid, (float) bars.getX(), (float) bars.getRight());
         for (int k = 0; k < cl::kNumScoreBands; ++k)
         {
             const float e = juce::jlimit (-12.0f, 12.0f, s.bandErr[(size_t) k]);
             const float hgt = std::abs (e) / 12.0f * (bars.getHeight() * 0.5f);
             const float x = bars.getX() + k * bw;
-            if (s.dirtBand[(size_t) k] && proc.isRevealed()) { g.setColour (juce::Colours::yellow.withAlpha (0.15f)); g.fillRect (x, (float) bars.getY(), bw, (float) bars.getHeight()); }
+            if (s.dirtBand[(size_t) k] && proc.isRevealed()) { g.setColour (kGold.withAlpha (0.15f)); g.fillRect (x, (float) bars.getY(), bw, (float) bars.getHeight()); }
             g.setColour (e > 0.5f ? kDirty : (e < -1.0f ? kWarn : kMuted));
             if (e >= 0) g.fillRect (x + 1, mid - hgt, bw - 2, hgt); else g.fillRect (x + 1, mid, bw - 2, hgt);
         }
-    r.removeFromTop (6);
+        g.setColour (kMuted); g.setFont (uiFont (9.5f));
+        g.drawText (tr ("帯域ごと：上＝汚れが残る　下＝削りすぎ", "per band: up = problem left, down = over-cut"), r.removeFromTop (13), juce::Justification::centredLeft);
+    }
 
-    g.setFont (uiFont (11.0f));
-    if (proc.isRevealed())
+    r.removeFromTop (4);
+    // method feedback (chapter 2) or reveal
+    if (m.method != cl::MethodQ::None && proc.getMethodChoice() >= 0)
     {
-        g.setColour (juce::Colours::yellow.withAlpha (0.85f));
-        g.drawMultiLineText (revealText(), r.getX(), r.getY() + 12, r.getWidth());
+        const bool right = proc.getMethodChoice() == proc.correctMethod();
+        const auto opts = cl::methodOptions (m.method);
+        const auto ex = cl::methodExplanation (m, proc.getChallenge());
+        g.setColour (right ? kPass : juce::Colours::orange); g.setFont (uiFont (11.5f, true));
+        g.drawText (tr ("方法の選択：", "Method: ") + tr (opts[(size_t) proc.getMethodChoice()].ja, opts[(size_t) proc.getMethodChoice()].en)
+                    + (right ? tr ("　正解 ✓", "  correct ✓")
+                             : tr ("　→ 正解は ", "  -> answer: ") + tr (opts[(size_t) proc.correctMethod()].ja, opts[(size_t) proc.correctMethod()].en)),
+                    r.removeFromTop (16), juce::Justification::centredLeft);
+        g.setColour (kMuted); g.setFont (uiFont (10.5f));
+        g.drawFittedText (tr (ex.ja, ex.en), r, juce::Justification::topLeft, 4);
+    }
+    else if (proc.isRevealed())
+    {
+        g.setColour (kGold); g.setFont (uiFont (11.0f));
+        g.drawFittedText (revealText(), r, juce::Justification::topLeft, 4);
     }
     else
     {
-        g.setColour (kMuted);
-        g.drawFittedText (lessonText(), r, juce::Justification::topLeft, 6);
+        g.setColour (kMuted); g.setFont (uiFont (10.5f));
+        g.drawFittedText (tr ("「答え合わせ」で仕込まれた汚れを表示します。「やり直し」で同じミッションの別の問題。",
+                              "Reveal shows the hidden problem. Retry gives a new problem for the same mission."), r, juce::Justification::topLeft, 3);
     }
 }

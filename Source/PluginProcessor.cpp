@@ -11,6 +11,9 @@ juce::NormalisableRange<float> logRange (float lo, float hi)
              [] (float s, float e, float v) { return juce::jlimit (s, e, v); } };
 }
 const float kDefaultBandFreq[cl::kNumBands] = { 80.0f, 250.0f, 700.0f, 1500.0f, 3500.0f, 8000.0f };
+// where the bands start when a mission switches them on (neutral at 0 dB, not giving the answer away)
+const float kStartFreq[cl::kNumBands]   = { 1000.0f, 120.0f, 450.0f, 2500.0f, 6000.0f, 60.0f };
+const float kHumStartFreq[cl::kNumBands] = { 40.0f, 85.0f, 140.0f, 230.0f, 330.0f, 450.0f };
 }
 
 CleanupProcessor::CleanupProcessor()
@@ -19,9 +22,8 @@ CleanupProcessor::CleanupProcessor()
                           .withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
       apvts (*this, nullptr, "PARAMS", createLayout())
 {
-    challenge = cl::makeChallenge (1, (uint32_t) juce::Random::getSystemRandom().nextInt());
-    pendingDirt = challenge;
-    dirtPending = true;
+    applyMission (0, (uint32_t) juce::Random::getSystemRandom().nextInt(), -1);
+    prepareTools();
     startTimerHz (30);
 }
 
@@ -72,13 +74,12 @@ void CleanupProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 {
     sr = sampleRate;
     dirt.prepare (sr);
-    chain.prepare (sr);
+    chain.prepare (sr); chainNoise.prepare (sr); chainClean.prepare (sr);
     demo.prepare (sr);
     analyzer.setSampleRate (sr);
-    cleanBuf.setSize (2, samplesPerBlock, false, true, true);
-    dirtyBuf.setSize (2, samplesPerBlock, false, true, true);
-    monoX.assign ((size_t) samplesPerBlock, 0.0f);
-    monoD = monoX; monoY = monoX;
+    for (auto* b : { &cleanBuf, &dirtyBuf, &noiseBuf, &noiseOutBuf, &cleanOutBuf })
+        b->setSize (2, samplesPerBlock, false, true, true);
+    for (auto& m : mono) m.assign ((size_t) samplesPerBlock, 0.0f);
     outSmooth.reset (sr, 0.03);
     outSmooth.setCurrentAndTargetValue (juce::Decibels::decibelsToGain (apvts.getRawParameterValue (pid::outGain)->load()));
     dirtPending = true;
@@ -89,14 +90,17 @@ cl::ChainParams CleanupProcessor::readChainParams() const
 {
     cl::ChainParams p;
     auto v = [this] (const juce::String& id) { return apvts.getRawParameterValue (id)->load(); };
-    p.hpfOn = v (pid::hpfOn) > 0.5f; p.hpfFreq = v (pid::hpfFreq); p.hpfSlope = (int) v (pid::hpfSlope);
-    p.lpfOn = v (pid::lpfOn) > 0.5f; p.lpfFreq = v (pid::lpfFreq); p.lpfSlope = (int) v (pid::lpfSlope);
+    p.hpfOn = v (pid::hpfOn) > 0.5f && allowHpf.load(); p.hpfFreq = v (pid::hpfFreq); p.hpfSlope = (int) v (pid::hpfSlope);
+    p.lpfOn = v (pid::lpfOn) > 0.5f && allowLpf.load(); p.lpfFreq = v (pid::lpfFreq); p.lpfSlope = (int) v (pid::lpfSlope);
+    if (lockSlope.load() >= 0) p.hpfSlope = lockSlope.load();
+    const int nb = allowBands.load();
+    const float lq = lockQ.load();
     for (int b = 0; b < cl::kNumBands; ++b)
     {
-        p.bOn[(size_t) b]   = v (bandId (b, "On")) > 0.5f;
+        p.bOn[(size_t) b]   = v (bandId (b, "On")) > 0.5f && b < nb;
         p.bFreq[(size_t) b] = v (bandId (b, "Freq"));
         p.bGain[(size_t) b] = v (bandId (b, "Gain"));
-        p.bQ[(size_t) b]    = v (bandId (b, "Q"));
+        p.bQ[(size_t) b]    = lq > 0.0f ? lq : v (bandId (b, "Q"));
     }
     return p;
 }
@@ -107,7 +111,7 @@ void CleanupProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
     const int n = buffer.getNumSamples();
     const int nCh = std::min (2, buffer.getNumChannels());
     for (int c = getTotalNumInputChannels(); c < buffer.getNumChannels(); ++c) buffer.clear (c, 0, n);
-    if (n > cleanBuf.getNumSamples() || n > (int) monoX.size()) return; // host broke the contract; pass through
+    if (n > cleanBuf.getNumSamples() || n > (int) mono[0].size()) return; // host broke the contract; pass through
 
     if (dirtPending.load())
     {
@@ -135,22 +139,34 @@ void CleanupProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
 
     for (int c = 0; c < nCh; ++c) cleanBuf.copyFrom (c, 0, buffer, c, 0, n);
 
-    // 2) Dirt → d
-    dirt.process (buffer);
+    // 2) Dirt → d (noise/hum part also kept separately)
+    noiseBuf.clear();
+    dirt.process (buffer, &noiseBuf);
     for (int c = 0; c < nCh; ++c) dirtyBuf.copyFrom (c, 0, buffer, c, 0, n);
 
-    // 3) User chain → y
-    chain.process (buffer, readChainParams());
+    // 3) User chain → y, plus the same chain on the noise alone and on the clean programme alone (measurement)
+    const auto params = readChainParams();
+    chain.process (buffer, params);
+    for (int c = 0; c < nCh; ++c) { noiseOutBuf.copyFrom (c, 0, noiseBuf, c, 0, n); cleanOutBuf.copyFrom (c, 0, cleanBuf, c, 0, n); }
+    {
+        juce::AudioBuffer<float> nv (noiseOutBuf.getArrayOfWritePointers(), nCh, n), cv (cleanOutBuf.getArrayOfWritePointers(), nCh, n);
+        chainNoise.process (nv, params);
+        chainClean.process (cv, params);
+    }
 
     // 4) Analysis (pre output gain)
-    for (int i = 0; i < n; ++i)
-    {
-        float x = 0, d = 0, y = 0;
-        for (int c = 0; c < nCh; ++c) { x += cleanBuf.getSample (c, i); d += dirtyBuf.getSample (c, i); y += buffer.getSample (c, i); }
-        const float k = 1.0f / (float) nCh;
-        monoX[(size_t) i] = x * k; monoD[(size_t) i] = d * k; monoY[(size_t) i] = y * k;
-    }
-    analyzer.push (monoX.data(), monoD.data(), monoY.data(), n);
+    const juce::AudioBuffer<float>* srcs[cl::kNumSig] { &cleanBuf, &dirtyBuf, &buffer, &noiseBuf, &noiseOutBuf, &cleanOutBuf };
+    const float k = 1.0f / (float) nCh;
+    for (int s = 0; s < cl::kNumSig; ++s)
+        for (int i = 0; i < n; ++i)
+        {
+            float acc = 0.0f;
+            for (int c = 0; c < nCh; ++c) acc += srcs[s]->getSample (c, i);
+            mono[(size_t) s][(size_t) i] = acc * k;
+        }
+    const float* ptrs[cl::kNumSig];
+    for (int s = 0; s < cl::kNumSig; ++s) ptrs[s] = mono[(size_t) s].data();
+    analyzer.push (ptrs, n);
 
     // 5) Monitor
     const int mon = (int) apvts.getRawParameterValue (pid::monitor)->load();
@@ -176,44 +192,114 @@ void CleanupProcessor::pollAnalysis()
 {
     if (analyzerResetPending.exchange (false)) analyzer.reset();
     analyzer.pull();
-    score = analyzer.computeScore (challenge);
-}
-
-void CleanupProcessor::setChallenge (const cl::DirtSpec& s)
-{
-    challenge = s;
+    const auto& m = mission();
+    MissionResult r;
+    r.match = analyzer.computeScore (challenge);
+    r.noise = analyzer.computeNoise();
+    r.analysedSeconds = (float) analyzer.gatedTime();
+    if (m.goal == cl::Goal::ReduceNoise)
     {
-        const juce::SpinLock::ScopedLockType lock (dirtLock);
-        pendingDirt = s;
+        r.valid = r.noise.valid;
+        const float red = std::max (0.0f, r.noise.reductionDb);
+        r.score = 100.0f * std::min (1.0f, red / m.targetDb)
+                  * std::exp (-std::max (0.0f, r.noise.damageDb - m.maxDamageDb) / 2.0f)
+                  * std::exp (-std::max (0.0f, r.noise.boostDb - 1.0f) / 3.0f);
+        r.pass = r.valid && red >= m.targetDb && r.noise.damageDb <= m.maxDamageDb && r.noise.boostDb <= 1.0f;
     }
-    dirtPending = true;
-    revealed = false;
-    analyzer.reset();
+    else
+    {
+        r.valid = r.match.valid;
+        r.score = r.match.score;
+        r.pass = r.valid && r.score >= m.passScore;
+    }
+    if (m.method == cl::MethodQ::MultiAnswer)
+        r.pass = slots[0].saved && slots[1].saved && slots[2].saved;
+    result = r;
 }
 
+//==============================================================================
 void CleanupProcessor::setParam (const juce::String& id, float plain)
 {
     if (auto* p = apvts.getParameter (id))
         p->setValueNotifyingHost (p->convertTo0to1 (plain));
 }
 
-void CleanupProcessor::resetUserChain()
+void CleanupProcessor::publishTools()
 {
-    setParam (pid::hpfOn, 0.0f); setParam (pid::hpfFreq, 30.0f); setParam (pid::hpfSlope, 2.0f);
-    setParam (pid::lpfOn, 0.0f); setParam (pid::lpfFreq, 18000.0f); setParam (pid::lpfSlope, 2.0f);
-    for (int b = 0; b < cl::kNumBands; ++b)
-    {
-        setParam (bandId (b, "On"), 0.0f);
-        setParam (bandId (b, "Freq"), kDefaultBandFreq[b]);
-        setParam (bandId (b, "Gain"), 0.0f);
-        setParam (bandId (b, "Q"), 1.0f);
-    }
+    const auto t = getTools();
+    allowHpf = t.hpf; allowLpf = t.lpf; allowBands = t.nBands;
+    lockSlope = t.lockedSlope; lockQ = t.lockedQ;
 }
 
-void CleanupProcessor::newChallenge()
+void CleanupProcessor::applyMission (int idx, uint32_t seed, int choice)
 {
-    resetUserChain();
-    setChallenge (cl::makeChallenge (getStage(), (uint32_t) juce::Random::getSystemRandom().nextInt()));
+    missionIdx = juce::jlimit (0, (int) cl::missions().size() - 1, idx);
+    methodChoice = choice;
+    challenge = cl::makeMissionDirt (missionIdx, seed);
+    {
+        const juce::SpinLock::ScopedLockType lock (dirtLock);
+        pendingDirt = challenge;
+    }
+    dirtPending = true;
+    revealed = false;
+    for (auto& s : slots) s = {};
+    analyzer.reset();
+    publishTools();
+}
+
+void CleanupProcessor::prepareTools()
+{
+    const auto t = getTools();
+    const bool hum = challenge.items[0].type == cl::DirtType::Hum;
+    setParam (pid::hpfOn, t.hpf ? 1.0f : 0.0f); setParam (pid::hpfFreq, 20.0f);
+    setParam (pid::hpfSlope, (float) (t.lockedSlope >= 0 ? t.lockedSlope : 2));
+    setParam (pid::lpfOn, t.lpf ? 1.0f : 0.0f); setParam (pid::lpfFreq, 20000.0f); setParam (pid::lpfSlope, 2.0f);
+    for (int b = 0; b < cl::kNumBands; ++b)
+    {
+        const bool on = b < t.nBands;
+        setParam (bandId (b, "On"), on ? 1.0f : 0.0f);
+        setParam (bandId (b, "Freq"), on ? (hum ? kHumStartFreq[b] : kStartFreq[b]) : kDefaultBandFreq[b]);
+        setParam (bandId (b, "Gain"), 0.0f);
+        setParam (bandId (b, "Q"), t.lockedQ > 0.0f ? t.lockedQ : (hum ? 10.0f : 1.0f));
+    }
+    analyzer.reset();
+}
+
+void CleanupProcessor::setMission (int idx)
+{
+    applyMission (idx, (uint32_t) juce::Random::getSystemRandom().nextInt(), -1);
+    // MultiAnswer missions start on answer A straight away
+    if (mission().method == cl::MethodQ::MultiAnswer) { methodChoice = 0; publishTools(); }
+    prepareTools();
+}
+
+void CleanupProcessor::chooseMethod (int choice)
+{
+    methodChoice = juce::jlimit (0, 2, choice);
+    publishTools();
+    if (mission().method == cl::MethodQ::MultiAnswer && slots[(size_t) methodChoice].saved)
+    {
+        // recall the saved answer so it can be listened to again
+        const auto& p = slots[(size_t) methodChoice].params;
+        setParam (pid::hpfOn, p.hpfOn ? 1.0f : 0.0f); setParam (pid::hpfFreq, p.hpfFreq); setParam (pid::hpfSlope, (float) p.hpfSlope);
+        for (int b = 0; b < cl::kNumBands; ++b)
+        {
+            setParam (bandId (b, "On"), p.bOn[(size_t) b] ? 1.0f : 0.0f); setParam (bandId (b, "Freq"), p.bFreq[(size_t) b]);
+            setParam (bandId (b, "Gain"), p.bGain[(size_t) b]);          setParam (bandId (b, "Q"), p.bQ[(size_t) b]);
+        }
+        analyzer.reset();
+        return;
+    }
+    prepareTools();
+}
+
+void CleanupProcessor::saveSlot()
+{
+    if (mission().method != cl::MethodQ::MultiAnswer || methodChoice < 0) return;
+    auto& s = slots[(size_t) methodChoice];
+    s.saved = true;
+    s.params = readChainParams();
+    s.noise = result.noise;
 }
 
 //==============================================================================
@@ -224,8 +310,9 @@ void CleanupProcessor::getStateInformation (juce::MemoryBlock& dest)
     root.appendChild (state, nullptr);
     root.appendChild (uiState.createCopy(), nullptr);
     juce::ValueTree ch ("Challenge");
-    ch.setProperty ("stage", challenge.stage, nullptr);
+    ch.setProperty ("mission", missionIdx, nullptr);
     ch.setProperty ("seed", (juce::int64) challenge.seed, nullptr);
+    ch.setProperty ("choice", methodChoice, nullptr);
     root.appendChild (ch, nullptr);
     if (auto xml = root.createXml()) copyXmlToBinary (*xml, dest);
 }
@@ -241,8 +328,8 @@ void CleanupProcessor::setStateInformation (const void* data, int size)
     auto ui = root.getChildWithName ("UI");
     if (ui.isValid()) uiState.copyPropertiesFrom (ui, nullptr);
     auto ch = root.getChildWithName ("Challenge");
-    if (ch.isValid())   // challenges are deterministic from (stage, seed)
-        setChallenge (cl::makeChallenge ((int) ch.getProperty ("stage", 1), (uint32_t) (juce::int64) ch.getProperty ("seed", 0)));
+    if (ch.isValid() && ch.hasProperty ("mission"))   // problems are deterministic from (mission, seed)
+        applyMission ((int) ch.getProperty ("mission", 0), (uint32_t) (juce::int64) ch.getProperty ("seed", 0), (int) ch.getProperty ("choice", -1));
 }
 
 juce::AudioProcessorEditor* CleanupProcessor::createEditor() { return new CleanupEditor (*this); }

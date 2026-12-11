@@ -13,7 +13,9 @@ const juce::Colour kAccent  (0xff5fd1c4);   // processed
 const juce::Colour kDirty   (0xffe5785a);   // dirty
 const juce::Colour kClean   (0xff9aa3b5);   // clean
 const juce::Colour kCurve   (0xfff2f2f2);
-const juce::Colour kWarn    (0xff6fa0ff);   // over-cut
+const juce::Colour kWarn    (0xff6fa0ff);   // over-cut / programme change
+const juce::Colour kPass    (0xff7bd88f);
+const juce::Colour kGold    (0xffe8c15a);
 
 inline juce::Font uiFont (float s, bool bold = false)
 {
@@ -27,7 +29,7 @@ inline juce::Font uiFont (float s, bool bold = false)
 
 class CleanupEditor;
 
-/** Spectrum + EQ curve + draggable band nodes + reveal markers. */
+/** Spectrum + EQ curve + draggable handles for the tools the mission allows. */
 class SpectrumView : public juce::Component
 {
 public:
@@ -38,6 +40,8 @@ public:
     void mouseUp (const juce::MouseEvent&) override;
     void mouseDoubleClick (const juce::MouseEvent&) override;
     void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
+    void mouseMove (const juce::MouseEvent&) override;
+    static juce::String tr2 (bool isJa, const char* jaText, const char* enText);
 
     float xForFreq (double f) const;
     double freqForX (float x) const;
@@ -53,8 +57,24 @@ private:
 
     CleanupProcessor& proc;
     CleanupEditor& editor;
-    int dragNode = -1;
+    int dragNode = -1, hoverNode = -1;
     float specRef = -20.0f;
+};
+
+/** Box behind the method-question buttons. */
+class MethodPanel : public juce::Component
+{
+public:
+    juce::String title, body;
+    void paint (juce::Graphics& g) override
+    {
+        g.setColour (ui::kPanel); g.fillRoundedRectangle (getLocalBounds().toFloat(), 8.0f);
+        g.setColour (ui::kGold); g.drawRoundedRectangle (getLocalBounds().toFloat().reduced (0.75f), 8.0f, 1.5f);
+        auto a = getLocalBounds().reduced (20, 14);
+        g.setFont (ui::uiFont (13.0f, true)); g.drawText (title, a.removeFromTop (20), juce::Justification::centredLeft);
+        g.setColour (ui::kText); g.setFont (ui::uiFont (12.0f));
+        g.drawFittedText (body, a.removeFromTop (36), juce::Justification::topLeft, 2);
+    }
 };
 
 class CleanupEditor : public juce::AudioProcessorEditor, private juce::Timer
@@ -67,42 +87,52 @@ public:
 
     void selectBand (int b);
     int selectedBand() const { return selBand; }
-    juce::String tr (const char* ja, const char* en) const { return juce::String::fromUTF8 (proc.isJapanese() ? ja : en); }
+    bool ja() const { return proc.isJapanese(); }
+    bool needsMethodChoice() const;
+    juce::String tr (const char* jaText, const char* enText) const { return juce::String::fromUTF8 (ja() ? jaText : enText); }
 
 private:
     void timerCallback() override;
     void rebindBandControls();
     void refreshTexts();
-    void paintScorePanel (juce::Graphics&, juce::Rectangle<int>);
+    void refreshMissionBox();
+    void layoutTools (juce::Rectangle<int> area);
+    void paintMissionCard (juce::Graphics&, juce::Rectangle<int>);
+    void paintResultPanel (juce::Graphics&, juce::Rectangle<int>);
+    void paintToolHeaders (juce::Graphics&);
     juce::String revealText() const;
-    juce::String lessonText() const;
+    juce::String toolSignature() const;
 
     CleanupProcessor& proc;
     SpectrumView spectrum;
     int selBand = 0;
+    juce::String lastToolSig;
 
     using SA = juce::AudioProcessorValueTreeState::SliderAttachment;
     using BA = juce::AudioProcessorValueTreeState::ButtonAttachment;
     using CA = juce::AudioProcessorValueTreeState::ComboBoxAttachment;
 
-    juce::ComboBox stageBox, sourceBox, demoBox;
-    juce::TextButton newBtn, revealBtn, langBtn;
+    juce::ComboBox missionBox, sourceBox, demoBox;
+    juce::TextButton retryBtn, nextBtn, revealBtn, langBtn;
     std::array<juce::TextButton, 4> monBtns;
 
-    juce::ToggleButton hpfOn { "HPF" }, lpfOn { "LPF" };
+    // method question (overlay on the spectrum) / answer slots (MultiAnswer)
+    MethodPanel methodPanel;
+    std::array<juce::TextButton, 3> methodBtns;
+    juce::TextButton saveSlotBtn;
+
+    juce::ToggleButton hpfOn, lpfOn, bandOn;
     juce::Slider hpfFreq, lpfFreq, outGain;
     juce::ComboBox hpfSlope, lpfSlope;
-
     std::array<juce::TextButton, cl::kNumBands> bandBtns;
-    juce::ToggleButton bandOn { "On" };
     juce::Slider bFreq, bGain, bQ;
-    juce::Label lHpf, lLpf, lBand, lFreq, lGain, lQ, lOut;
+    juce::Label lFreq, lGain, lQ, lOut, lHpfF, lLpfF;
 
-    std::unique_ptr<CA> stageAtt, sourceAtt, demoAtt, hpfSlopeAtt, lpfSlopeAtt;
+    std::unique_ptr<CA> sourceAtt, hpfSlopeAtt, lpfSlopeAtt;
     std::unique_ptr<BA> hpfOnAtt, lpfOnAtt, bandOnAtt;
     std::unique_ptr<SA> hpfFreqAtt, lpfFreqAtt, outAtt, bFreqAtt, bGainAtt, bQAtt;
 
-    juce::Rectangle<int> scoreArea, headerArea;
+    juce::Rectangle<int> headerArea, cardArea, resultArea, toolsArea, hpfArea, lpfArea, bandArea, methodArea;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (CleanupEditor)
 };

@@ -172,8 +172,9 @@ public:
 
     const DirtSpec& current() const { return spec; }
 
-    /** In-place: buf holds the clean signal on entry, the dirty signal on exit. */
-    void process (juce::AudioBuffer<float>& buf)
+    /** In-place: buf holds the clean signal on entry, the dirty signal on exit.
+        If noiseOut is given, the additive part (noise + hum) alone is written there (for measuring its reduction). */
+    void process (juce::AudioBuffer<float>& buf, juce::AudioBuffer<float>* noiseOut = nullptr)
     {
         const int nCh = std::min (2, buf.getNumChannels()), n = buf.getNumSamples();
         for (int i = 0; i < n; ++i)
@@ -224,6 +225,7 @@ public:
                 for (int d = 0; d < kMaxDirt; ++d)
                     if (spec.items[(size_t) d].type == DirtType::Peak) v = peaks[(size_t) d].process (c, v);
                 buf.setSample (c, i, v + add[c]);
+                if (noiseOut != nullptr) noiseOut->setSample (c, i, add[c]);
             }
         }
     }

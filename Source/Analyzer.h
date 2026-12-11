@@ -7,7 +7,7 @@
 
 namespace cl
 {
-enum Sig { kClean = 0, kDirty = 1, kProc = 2, kNumSig = 3 };
+enum Sig { kClean = 0, kDirty = 1, kProc = 2, kNoiseIn = 3, kNoiseOut = 4, kCleanProc = 5, kNumSig = 6 };
 
 static constexpr int kNumScoreBands = 29;           // 1/3 oct, 25 Hz … 16 kHz
 inline double scoreBandCentre (int k) { return 1000.0 * std::pow (2.0, (k - 16) / 3.0); }
@@ -42,11 +42,11 @@ public:
     }
 
     // ---- audio thread ----
-    void push (const float* x, const float* d, const float* y, int n) noexcept
+    /** src: kNumSig mono signals (see Sig). */
+    void push (const float* const* src, int n) noexcept
     {
         int s1, n1, s2, n2;
         fifo.prepareToWrite (n, s1, n1, s2, n2);
-        const float* src[3] { x, d, y };
         for (int s = 0; s < kNumSig; ++s)
         {
             if (n1 > 0) std::copy (src[s], src[s] + n1, ring[(size_t) s].data() + s1);
@@ -166,6 +166,45 @@ public:
         float dRes, dOver;
         r.beforeScore = evalAgainst (D, kDirty, dRes, dOver, nullptr);
         r.score = evalAgainst (P, kProc, r.residualDb, r.overDb, &r.bandErr);
+        r.valid = gatedSeconds >= 2.0;
+        return r;
+    }
+
+    /** Additive problems (noise, hum): how much the chain reduced them, and how much it changed the programme. */
+    struct NoiseResult
+    {
+        bool valid = false;
+        float reductionDb = 0.0f;   // noise power before / after the chain
+        float damageDb = 0.0f;      // largest programme drop in any significant 1/3-oct band (positive = dB lost)
+        float damageFreq = 0.0f;
+        float boostDb = 0.0f;       // largest programme rise (bells boosted by mistake)
+    };
+
+    NoiseResult computeNoise() const
+    {
+        NoiseResult r;
+        const double binHz = fs / kN;
+        double ni = 0.0, no = 0.0;
+        for (int b = 1; b < kBins; ++b)
+        {
+            const double f = b * binHz;
+            if (f < 20.0 || f > 20000.0) continue;
+            ni += slow[kNoiseIn][(size_t) b]; no += slow[kNoiseOut][(size_t) b];
+        }
+        if (ni <= 0.0) return r;
+        r.reductionDb = (float) (10.0 * std::log10 ((ni + 1.0e-20) / (no + ni * 1.0e-6)));
+        const std::vector<double> none;
+        double cMax = 0.0; std::array<double, kNumScoreBands> C {}, Q {};
+        for (int k = 0; k < kNumScoreBands; ++k) { C[(size_t) k] = bandPower (kClean, k, none); Q[(size_t) k] = bandPower (kCleanProc, k, none); cMax = std::max (cMax, C[(size_t) k]); }
+        for (int k = 0; k < kNumScoreBands; ++k)
+        {
+            const double fc = scoreBandCentre (k);
+            if (fc < 39.0 || fc > 13000.0) continue;     // musically relevant range: 40 Hz … 12.5 kHz
+            if (C[(size_t) k] < cMax * 1.0e-3) continue; // only bands within 30 dB of the loudest
+            const double e = 10.0 * std::log10 ((Q[(size_t) k] + 1.0e-20) / (C[(size_t) k] + 1.0e-20));
+            if (-e > r.damageDb) { r.damageDb = (float) -e; r.damageFreq = (float) scoreBandCentre (k); }
+            r.boostDb = std::max (r.boostDb, (float) e);
+        }
         r.valid = gatedSeconds >= 2.0;
         return r;
     }

@@ -3,19 +3,22 @@
 #include "CleanDSP.h"
 #include "Analyzer.h"
 #include "StemSynth.h"
+#include "Missions.h"
 #include <cstdio>
 
 using namespace cl;
+
+static Analyzer::NoiseResult lastNoise;
 
 static ScoreResult run (const DirtSpec& spec, const ChainParams& p, int var = 0, double seconds = 12.0)
 {
     const double fs = 48000.0; const int blk = 512;
     StemSynth demo; demo.prepare (fs); demo.setVariation (var);
     DirtEngine dirt; dirt.prepare (fs); dirt.apply (spec);
-    CleanChain chain; chain.prepare (fs);
+    CleanChain chain, chainN, chainC; chain.prepare (fs); chainN.prepare (fs); chainC.prepare (fs);
     Analyzer an; an.setSampleRate (fs); an.reset();
-    juce::AudioBuffer<float> buf (2, blk), clean (2, blk), dirty (2, blk);
-    std::vector<float> mx (blk), md (blk), my (blk);
+    juce::AudioBuffer<float> buf (2, blk), clean (2, blk), dirty (2, blk), noise (2, blk), noiseOut (2, blk), cleanOut (2, blk);
+    std::vector<std::vector<float>> mono (kNumSig, std::vector<float> ((size_t) blk));
     const int nBlocks = (int) (seconds * fs / blk);
     for (int b = 0; b < nBlocks; ++b)
     {
@@ -28,23 +31,26 @@ static ScoreResult run (const DirtSpec& spec, const ChainParams& p, int var = 0,
         }
         demo.advance (blk);
         clean.makeCopyOf (buf);
-        dirt.process (buf);
+        dirt.process (buf, &noise);
         dirty.makeCopyOf (buf);
         chain.process (buf, p);
-        for (int i = 0; i < blk; ++i)
-        {
-            mx[(size_t) i] = 0.5f * (clean.getSample (0, i) + clean.getSample (1, i));
-            md[(size_t) i] = 0.5f * (dirty.getSample (0, i) + dirty.getSample (1, i));
-            my[(size_t) i] = 0.5f * (buf.getSample (0, i) + buf.getSample (1, i));
-        }
-        an.push (mx.data(), md.data(), my.data(), blk);
+        noiseOut.makeCopyOf (noise); chainN.process (noiseOut, p);
+        cleanOut.makeCopyOf (clean); chainC.process (cleanOut, p);
+        const juce::AudioBuffer<float>* srcs[kNumSig] { &clean, &dirty, &buf, &noise, &noiseOut, &cleanOut };
+        for (int s = 0; s < kNumSig; ++s)
+            for (int i = 0; i < blk; ++i) mono[(size_t) s][(size_t) i] = 0.5f * (srcs[s]->getSample (0, i) + srcs[s]->getSample (1, i));
+        const float* ptrs[kNumSig]; for (int s = 0; s < kNumSig; ++s) ptrs[s] = mono[(size_t) s].data();
+        an.push (ptrs, blk);
         if (b % 8 == 0) an.pull();
     }
     an.pull();
-    if (std::getenv ("CL_DBG"))
-        for (double f : { 50.0, 75.0, 100.0, 150.0, 200.0, 1000.0 })
-            std::printf ("   %6.0fHz  C=%6.1f D=%6.1f P=%6.1f\n", f, an.displayDb (kClean, f), an.displayDb (kDirty, f), an.displayDb (kProc, f));
+    lastNoise = an.computeNoise();
     return an.computeScore (spec);
+}
+
+static void noiseReport (const char* name)
+{
+    std::printf ("  %-40s reduction=%5.1f dB  damage=%4.2f dB @%5.0fHz  boost=%4.2f\n", name, lastNoise.reductionDb, lastNoise.damageDb, lastNoise.damageFreq, lastNoise.boostDb);
 }
 
 static void report (const char* name, const ScoreResult& r)
@@ -119,6 +125,53 @@ int main()
         }
     expect (k0.score < 70.0f, "hiss should be measurable");
     expect (bestLp > k0.score + 10.0f, "some LPF should improve hiss");
+
+    // ===== Mission calibration (ReduceNoise) =====
+    std::printf ("\n== rumble missions (seeds 1..3, edge printed) ==\n");
+    for (uint32_t seed = 1; seed <= 3; ++seed)
+    {
+        auto sp = makeMissionDirt (5, seed); // 2-1 rumble
+        std::printf (" rumble edge %.1f Hz level %.1f dB\n", sp.items[0].freq, sp.items[0].gainDb);
+        for (int sl : { 1, 2, 3 })
+            for (float k : { 0.6f, 0.8f, 1.0f, 1.25f, 1.6f })
+            {
+                ChainParams h2; h2.hpfOn = true; h2.hpfSlope = sl; h2.hpfFreq = sp.items[0].freq * k;
+                run (sp, h2, (int) seed % 5, 6.0);
+                char nm[80]; std::snprintf (nm, sizeof nm, "HPF %d dB/oct @ %.0f Hz (x%.2f)", 6 << sl, h2.hpfFreq, k); noiseReport (nm);
+            }
+        for (float g : { -6.0f, -12.0f, -18.0f })
+            for (float q : { 0.7f, 1.5f })
+            {
+                ChainParams bp; bp.bOn[0] = true; bp.bFreq[0] = sp.items[0].freq * 0.7f; bp.bGain[0] = g; bp.bQ[0] = q;
+                run (sp, bp, (int) seed % 5, 6.0);
+                char nm[80]; std::snprintf (nm, sizeof nm, "Bell %.0f Hz %.0f dB Q%.1f", bp.bFreq[0], g, q); noiseReport (nm);
+            }
+        {
+            ChainParams b3; for (int k = 0; k < 3; ++k) { b3.bOn[(size_t) k] = true; b3.bQ[(size_t) k] = 1.4f; b3.bGain[(size_t) k] = -15.0f; }
+            b3.bFreq[0] = 20.0f; b3.bFreq[1] = sp.items[0].freq * 0.55f; b3.bFreq[2] = sp.items[0].freq * 0.85f;
+            run (sp, b3, (int) seed % 5, 6.0); noiseReport ("3 bells -15 dB Q1.4");
+        }
+    }
+    std::printf ("\n== hum missions ==\n");
+    for (uint32_t seed = 1; seed <= 2; ++seed)
+    {
+        auto sp = makeMissionDirt (7, seed); // 2-3 hum
+        const int nh = (int) sp.items[0].q;
+        std::printf (" hum %.0f Hz x%d level %.1f dB\n", sp.items[0].freq, nh, sp.items[0].gainDb);
+        ChainParams all; for (int k = 0; k < nh; ++k) { all.bOn[(size_t) k] = true; all.bFreq[(size_t) k] = sp.items[0].freq * (k + 1); all.bGain[(size_t) k] = -20.0f; all.bQ[(size_t) k] = 90.0f; }
+        run (sp, all, 0, 6.0); noiseReport ("notch per harmonic -20 dB Q90");
+        ChainParams one; one.bOn[0] = true; one.bFreq[0] = sp.items[0].freq; one.bGain[0] = -24.0f; one.bQ[0] = 90.0f;
+        run (sp, one, 0, 6.0); noiseReport ("one notch (fundamental) -24 Q90");
+        for (float f : { 80.0f, 150.0f, 300.0f })
+        { ChainParams h2; h2.hpfOn = true; h2.hpfSlope = 3; h2.hpfFreq = f; run (sp, h2, 0, 6.0); char nm[64]; std::snprintf (nm, sizeof nm, "low cut 48 @ %.0f", f); noiseReport (nm); }
+    }
+    std::printf ("\n== HF noise ==\n");
+    {
+        auto sp = makeMissionDirt (1, 3);
+        std::printf (" hf edge %.0f level %.1f\n", sp.items[0].freq, sp.items[0].gainDb);
+        for (int sl : { 1, 2, 3 }) for (float k : { 0.7f, 0.85f, 1.0f })
+        { ChainParams l2; l2.lpfOn = true; l2.lpfSlope = sl; l2.lpfFreq = sp.items[0].freq * k; run (sp, l2, 0, 6.0); char nm[64]; std::snprintf (nm, sizeof nm, "LPF %d @ %.0f", 6 << sl, l2.lpfFreq); noiseReport (nm); }
+    }
 
     // --- random challenges, untouched: sanity of 'before' score range
     for (int i = 0; i < 4; ++i)
