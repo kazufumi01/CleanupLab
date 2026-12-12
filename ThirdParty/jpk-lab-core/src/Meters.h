@@ -1,13 +1,37 @@
 #pragma once
-// Cleanup Lab — level meters for Clean / Dirty / Processed:
+// jpk-lab-core — level meters for up to 3 signals (e.g. Clean / Dirty / Processed):
 //   Peak (sample), RMS (300 ms, unweighted), VU (IEC 60268-17 ballistics, 0 VU = ref dBFS sine),
 //   LUFS Momentary (400 ms) / Short-term (3 s) / Integrated (BS.1770 gating), band RMS < 40 Hz and > 14 kHz.
 #include "MeterDSP.h"
-#include "CleanDSP.h"
+#include <juce_audio_basics/juce_audio_basics.h>
 #include <atomic>
+#include <array>
+#include <vector>
 
-namespace cl
+namespace jpk
 {
+/** 4th-order Butterworth (24 dB/oct) low/high pass for the edge-band meters, stereo. */
+struct Butter24
+{
+    meter::Biquad st[2][2];   // [channel][stage]
+    void set (double fs, double f, bool highPass)
+    {
+        static const double qs[2] { 0.54119610, 1.30656296 };
+        const double w = 2.0 * meter::kPi * std::min (f, fs * 0.49) / fs, c = std::cos (w);
+        for (int s = 0; s < 2; ++s)
+        {
+            const double al = std::sin (w) / (2.0 * qs[s]), a0 = 1.0 + al;
+            meter::Biquad b;
+            if (highPass) { b.b0 = (1.0 + c) / 2.0 / a0; b.b1 = -(1.0 + c) / a0; b.b2 = b.b0; }
+            else          { b.b0 = (1.0 - c) / 2.0 / a0; b.b1 =  (1.0 - c) / a0; b.b2 = b.b0; }
+            b.a1 = (-2.0 * c) / a0; b.a2 = (1.0 - al) / a0;
+            for (int ch = 0; ch < 2; ++ch) { st[ch][s] = b; }
+        }
+    }
+    void reset() { for (auto& ch : st) for (auto& b : ch) b.reset(); }
+    inline float process (int ch, float x) { double y = x; for (auto& b : st[ch]) y = b.process (y); return (float) y; }
+};
+
 enum MeterKind { kMPeak = 0, kMRms, kMVu, kMLufsM, kMLufsS, kMLufsI, kMLow, kMHigh, kNumMeterKinds };
 
 struct MeterProbe
@@ -15,7 +39,7 @@ struct MeterProbe
     meter::KWeighting kw[2];
     meter::VU vu[2];
     meter::SlidingRMS rms[2], lowRms[2], highRms[2];
-    PassFilter lowF, highF;          // band split for the edge-band meters
+    Butter24 lowF, highF;            // band split for the edge-band meters
     double peak = 0.0;
     // loudness: 100 ms sub-blocks
     std::array<double, 30> sub {};   // 3 s ring
@@ -27,8 +51,8 @@ struct MeterProbe
     void prepare (double fs)
     {
         for (int c = 0; c < 2; ++c) { kw[c].prepare (fs); vu[c].prepare (fs); rms[c].prepare (fs); lowRms[c].prepare (fs); highRms[c].prepare (fs); }
-        lowF.set (fs, 40.0, 2, false);
-        highF.set (fs, 14000.0, 2, true);
+        lowF.set (fs, 40.0, false);
+        highF.set (fs, 14000.0, true);
         hop = std::max (1, (int) std::round (fs * 0.1));
         blocks.reserve (6000);
         reset();
@@ -151,4 +175,4 @@ private:
     std::array<std::array<std::atomic<float>, kNumMeterKinds>, 3> values {};
     std::atomic<bool> resetIntegrated { false };
 };
-} // namespace cl
+} // namespace jpk

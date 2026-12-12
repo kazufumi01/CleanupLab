@@ -100,6 +100,37 @@ int main (int argc, char** argv)
       set (dynId (0, "Freq"), it.freq); set (dynId (0, "Q"), it.q); set (dynId (0, "Thr"), -29.0f); set (dynId (0, "Range"), it.gainDb - 1.0f); set (dynId (0, "Atk"), 2.0f);
       runAudio (proc, 5.0); proc.saveSlot(); }
     runAudio (proc, 1.0); shot (proc, dir, "m34_compare");
+    // level match: a +6 dB bell makes Processed louder; the match gain should go negative
+    proc.setMission (idx ("1-3"));
+    set (bandId (0, "Freq"), 1000.0f); set (bandId (0, "Gain"), 6.0f); set (bandId (0, "Q"), 0.7f);
+    set (pid::monitor, 2.0f); set (pid::matchLvl, 1.0f);
+    runAudio (proc, 6.0);
+    std::printf ("level match gain with +6 dB bell: %.2f dB\n", proc.levelMatchGainDb());
+    shot (proc, dir, "m13_match");
+    set (pid::matchLvl, 0.0f);
+
+    // sample source: write a short WAV and load it
+    {
+        juce::File wav = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("cl_test_material.wav");
+        wav.deleteFile();
+        juce::AudioBuffer<float> b (2, 44100 * 3);
+        juce::Random rr (7);
+        for (int i = 0; i < b.getNumSamples(); ++i)
+        {
+            const float v = 0.3f * std::sin (2.0f * 3.14159f * 220.0f * i / 44100.0f) + 0.05f * (rr.nextFloat() - 0.5f);
+            b.setSample (0, i, v); b.setSample (1, i, v);
+        }
+        juce::WavAudioFormat fmt;
+        std::unique_ptr<juce::AudioFormatWriter> w (fmt.createWriterFor (new juce::FileOutputStream (wav), 44100.0, 2, 24, {}, 0));
+        w->writeFromAudioSampleBuffer (b, 0, b.getNumSamples());
+        w.reset();
+        const bool ok = proc.loadSample (wav);
+        set (pid::source, 2.0f);
+        runAudio (proc, 3.0);
+        std::printf ("sample load ok=%d name=%s clean RMS=%.1f dBFS\n", (int) ok, proc.currentSampleName().toRawUTF8(), proc.getMeters().get (0, jpk::kMRms));
+        set (pid::source, 1.0f);
+    }
+
     // free practice: tabs
     proc.setMission (idx ("4-2"));
     runAudio (proc, 3.0); shot (proc, dir, "m42_free");

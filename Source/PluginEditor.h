@@ -77,7 +77,7 @@ public:
 private:
     void paintVu (juce::Graphics&, juce::Rectangle<int>);
     CleanupProcessor& proc;
-    std::array<std::array<float, cl::kNumMeterKinds>, 3> val {};
+    std::array<std::array<float, jpk::kNumMeterKinds>, 3> val {};
     std::array<float, 3> peakHold { -200.0f, -200.0f, -200.0f };
     std::array<int, 3> holdTicks {};
     float needle = -20.0f;
@@ -146,7 +146,11 @@ private:
     using BA = juce::AudioProcessorValueTreeState::ButtonAttachment;
     using CA = juce::AudioProcessorValueTreeState::ComboBoxAttachment;
 
-    juce::ComboBox missionBox, sourceBox, demoBox;
+    juce::ComboBox missionBox, sourceBox, demoBox, sampleBox;
+    juce::TextButton matchBtn;
+    juce::Array<juce::File> sampleFiles;
+    void refreshSampleList();
+    int sampleListTick = 0;
     juce::TextButton retryBtn, nextBtn, revealBtn, langBtn, hintBtn;
     juce::ComboBox levelBox;
     int hintLevel = 0, lastMission = -1;

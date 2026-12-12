@@ -254,9 +254,9 @@ int main()
                 const double fs = 48000.0; const int blk = 512;
                 StemSynth demo; demo.prepare (fs); demo.setVariation (var);
                 DirtEngine dirt; dirt.prepare (fs); dirt.apply (sp);
-                MeterBank mb; mb.prepare (fs);
+                jpk::MeterBank mb; mb.prepare (fs);
                 juce::AudioBuffer<float> buf (2, blk), clean (2, blk);
-                std::array<double, kNumMeterKinds> sumC {}, sumD {}; int cnt = 0;
+                std::array<double, jpk::kNumMeterKinds> sumC {}, sumD {}; int cnt = 0;
                 for (int b = 0; b < (int) (10.0 * fs / blk); ++b)
                 {
                     float L[4], R[4];
@@ -267,13 +267,13 @@ int main()
                     mb.process (bufs, 2, blk, -18.0);
                     if (b > 200)
                     {
-                        for (int k = 0; k < kNumMeterKinds; ++k) { sumC[(size_t) k] += mb.get (0, k); sumD[(size_t) k] += mb.get (1, k); }
+                        for (int k = 0; k < jpk::kNumMeterKinds; ++k) { sumC[(size_t) k] += mb.get (0, k); sumD[(size_t) k] += mb.get (1, k); }
                         ++cnt;
                     }
                 }
                 std::printf (" %s seed%u var%d:", missionAt (mi).code, seed, var);
-                const char* nm[kNumMeterKinds] { "Peak", "RMS", "VU", "LUFS-M", "LUFS-S", "LUFS-I", "<40", ">14k" };
-                for (int k = 0; k < kNumMeterKinds; ++k) std::printf (" %s %+5.1f", nm[k], (sumD[(size_t) k] - sumC[(size_t) k]) / cnt);
+                const char* nm[jpk::kNumMeterKinds] { "Peak", "RMS", "VU", "LUFS-M", "LUFS-S", "LUFS-I", "<40", ">14k" };
+                for (int k = 0; k < jpk::kNumMeterKinds; ++k) std::printf (" %s %+5.1f", nm[k], (sumD[(size_t) k] - sumC[(size_t) k]) / cnt);
                 std::printf ("\n");
             }
 

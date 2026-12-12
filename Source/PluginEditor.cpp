@@ -316,7 +316,24 @@ CleanupView::CleanupView (CleanupProcessor& p)
         const int idx = missionBox.getSelectedId() - 1;
         if (idx >= 0 && idx != proc.getMissionIndex()) { proc.setMission (idx); selectBand (0); selectDyn (0); resized(); repaint(); }
     };
-    sourceBox.addItemList ({ "Input", "Demo" }, 1); addAndMakeVisible (sourceBox);
+    sourceBox.addItemList ({ "Input", "Demo", "Sample" }, 1); addAndMakeVisible (sourceBox);
+    addChildComponent (sampleBox);
+    sampleBox.onChange = [this]
+    {
+        const int id = sampleBox.getSelectedId();
+        if (id == 9999)
+        {
+            auto folder = jpk::SampleSource::defaultFolder();
+            folder.createDirectory();
+            folder.startAsProcess();
+            refreshSampleList();
+            return;
+        }
+        if (id > 0 && id <= sampleFiles.size()) proc.loadSample (sampleFiles[id - 1]);
+    };
+    addAndMakeVisible (matchBtn);
+    matchBtn.setClickingTogglesState (true);
+    matchBtn.onClick = [this] { if (auto* pr = proc.apvts.getParameter (pid::matchLvl)) pr->setValueNotifyingHost (matchBtn.getToggleState() ? 1.0f : 0.0f); };
     sourceAtt = std::make_unique<CA> (proc.apvts, pid::source, sourceBox);
     juce::StringArray pats; for (int i = 0; i < StemSynth::kNumVariations; ++i) pats.add (u8 (StemSynth::variationName (i, false)));
     demoBox.addItemList (pats, 1); addAndMakeVisible (demoBox);
@@ -459,6 +476,23 @@ void CleanupView::refreshMissionBox()
     missionBox.setSelectedId (proc.getMissionIndex() + 1, juce::dontSendNotification);
 }
 
+void CleanupView::refreshSampleList()
+{
+    sampleFiles = jpk::SampleSource::listFiles();
+    sampleBox.clear (juce::dontSendNotification);
+    int sel = 0;
+    for (int i = 0; i < sampleFiles.size(); ++i)
+    {
+        sampleBox.addItem (sampleFiles[i].getFileNameWithoutExtension(), i + 1);
+        if (sampleFiles[i].getFileNameWithoutExtension() == proc.currentSampleName()) sel = i + 1;
+    }
+    if (sampleFiles.isEmpty()) sampleBox.addItem (tr ("（素材がありません）", "(no material)"), 9998), sampleBox.setItemEnabled (9998, false);
+    sampleBox.addSeparator();
+    sampleBox.addItem (tr ("素材フォルダを開く…", "Open material folder…"), 9999);
+    if (sel > 0) sampleBox.setSelectedId (sel, juce::dontSendNotification);
+    else sampleBox.setText (tr ("素材を選ぶ", "Choose material"), juce::dontSendNotification);
+}
+
 void CleanupView::selectBand (int b)
 {
     const int nb = std::max (1, proc.getTools().nBands);
@@ -539,7 +573,17 @@ void CleanupView::timerCallback()
     for (int i = 0; i < 4; ++i) monBtns[(size_t) i].setToggleState (i == mon, juce::dontSendNotification);
     const int dv = (int) proc.apvts.getRawParameterValue (pid::demoVar)->load();
     if (demoBox.getSelectedItemIndex() != dv) demoBox.setSelectedItemIndex (dv, juce::dontSendNotification);
-    demoBox.setEnabled (proc.apvts.getRawParameterValue (pid::source)->load() > 0.5f);
+    const int src = (int) proc.apvts.getRawParameterValue (pid::source)->load();
+    demoBox.setVisible (src != 2);
+    demoBox.setEnabled (src == 1);
+    sampleBox.setVisible (src == 2);
+    if (src == 2 && (++sampleListTick % 60) == 1) refreshSampleList();
+    const bool match = proc.apvts.getRawParameterValue (pid::matchLvl)->load() > 0.5f;
+    matchBtn.setToggleState (match, juce::dontSendNotification);
+    {
+        const float gdb = proc.levelMatchGainDb();
+        matchBtn.setButtonText (tr ("音量をそろえる", "Level match") + (match ? "  " + juce::String (gdb >= 0 ? "+" : "") + juce::String (gdb, 1) + "dB" : juce::String()));
+    }
     if (revealBtn.getToggleState() != proc.isRevealed()) revealBtn.setToggleState (proc.isRevealed(), juce::dontSendNotification);
     if (missionBox.getSelectedId() != proc.getMissionIndex() + 1) missionBox.setSelectedId (proc.getMissionIndex() + 1, juce::dontSendNotification);
     if (proc.getMissionIndex() != lastMission || proc.getChallenge().seed != lastSeed) { lastMission = proc.getMissionIndex(); lastSeed = proc.getChallenge().seed; hintLevel = 0; refreshTexts(); }
@@ -564,6 +608,7 @@ void CleanupView::resized()
         zoom.setBounds (h.removeFromRight (64).reduced (2, 5));
         h.removeFromRight (4);
         demoBox.setBounds (h.removeFromRight (128).reduced (2, 5));
+        sampleBox.setBounds (demoBox.getBounds());
         sourceBox.setBounds (h.removeFromRight (86).reduced (2, 5));
         h.removeFromRight (12);
         revealBtn.setBounds (h.removeFromRight (96).reduced (2, 5));
@@ -581,7 +626,9 @@ void CleanupView::resized()
         const int bw = row.getWidth() / 4;
         for (auto& b : monBtns) b.setBounds (row.removeFromLeft (bw).reduced (2));
         mon.removeFromTop (10);
-        hintBtn.setBounds (mon.removeFromTop (32).reduced (2));
+        auto row2 = mon.removeFromTop (32);
+        matchBtn.setBounds (row2.removeFromLeft (row2.getWidth() / 2).reduced (2));
+        hintBtn.setBounds (row2.reduced (2));
     }
     r.removeFromTop (6);
 
@@ -1199,15 +1246,15 @@ void MeterPanel::update()
     auto& mb = proc.getMeters();
     for (int s = 0; s < 3; ++s)
     {
-        for (int k = 0; k < cl::kNumMeterKinds; ++k) val[(size_t) s][(size_t) k] = mb.get (s, k);
+        for (int k = 0; k < jpk::kNumMeterKinds; ++k) val[(size_t) s][(size_t) k] = mb.get (s, k);
         // peak: 1.5 s hold, then 20 dB/s fall
-        const float pk = val[(size_t) s][cl::kMPeak];
+        const float pk = val[(size_t) s][jpk::kMPeak];
         if (pk >= peakHold[(size_t) s]) { peakHold[(size_t) s] = pk; holdTicks[(size_t) s] = 45; }
         else if (holdTicks[(size_t) s] > 0) --holdTicks[(size_t) s];
         else peakHold[(size_t) s] = std::max (pk, peakHold[(size_t) s] - 20.0f / 30.0f);
     }
     const int mon = (int) proc.apvts.getRawParameterValue (pid::monitor)->load();
-    const float target = val[(size_t) juce::jlimit (0, 2, mon)][cl::kMVu];
+    const float target = val[(size_t) juce::jlimit (0, 2, mon)][jpk::kMVu];
     needle = juce::jlimit (-22.0f, 4.0f, target); // ballistics are already in the VU model
     repaint();
 }
@@ -1265,9 +1312,9 @@ void MeterPanel::paint (juce::Graphics& g)
     for (int s = 0; s < 3; ++s) { g.setColour (cols[s]); g.drawText (juce::String::fromUTF8 (colNames[s]), hdr.removeFromLeft (colW), juce::Justification::centred); }
 
     struct Row { int kind; const char* label; float lo, hi; };
-    const Row rows[] { { cl::kMPeak, "Peak", -60, 0 }, { cl::kMRms, "RMS", -60, 0 }, { cl::kMVu, "VU", -20, 3 },
-                       { cl::kMLufsM, "LUFS-M", -60, 0 }, { cl::kMLufsS, "LUFS-S", -60, 0 }, { cl::kMLufsI, "LUFS-I", -60, 0 },
-                       { cl::kMLow, "<40Hz", -80, -10 }, { cl::kMHigh, "14kHz<", -80, -10 } };
+    const Row rows[] { { jpk::kMPeak, "Peak", -60, 0 }, { jpk::kMRms, "RMS", -60, 0 }, { jpk::kMVu, "VU", -20, 3 },
+                       { jpk::kMLufsM, "LUFS-M", -60, 0 }, { jpk::kMLufsS, "LUFS-S", -60, 0 }, { jpk::kMLufsI, "LUFS-I", -60, 0 },
+                       { jpk::kMLow, "<40Hz", -80, -10 }, { jpk::kMHigh, "14kHz<", -80, -10 } };
     const int rowH = std::max (16, std::min (22, r.getHeight() / 9));
     for (const auto& row : rows)
     {
@@ -1277,14 +1324,14 @@ void MeterPanel::paint (juce::Graphics& g)
         for (int s = 0; s < 3; ++s)
         {
             auto cell = line.removeFromLeft (colW).reduced (2, 2);
-            const float v = row.kind == cl::kMPeak ? peakHold[(size_t) s] : val[(size_t) s][(size_t) row.kind];
+            const float v = row.kind == jpk::kMPeak ? peakHold[(size_t) s] : val[(size_t) s][(size_t) row.kind];
             const float frac = juce::jlimit (0.0f, 1.0f, (v - row.lo) / (row.hi - row.lo));
             g.setColour (kLine); g.fillRoundedRectangle (cell.toFloat(), 2.0f);
             g.setColour (cols[s].withAlpha (0.45f)); g.fillRoundedRectangle (cell.toFloat().withWidth (cell.getWidth() * frac), 2.0f);
             // highlight a meter that reacts to the dirt (Dirty clearly above Clean)
             if (s == 1 && ! (hideHints && hideHints()))
             {
-                const float d = v - (row.kind == cl::kMPeak ? peakHold[0] : val[0][(size_t) row.kind]);
+                const float d = v - (row.kind == jpk::kMPeak ? peakHold[0] : val[0][(size_t) row.kind]);
                 if (v > -150.0f && d >= 0.5f) { g.setColour (juce::Colours::orange); g.drawRoundedRectangle (cell.toFloat(), 2.0f, 1.2f); }
             }
             g.setColour (kText); g.setFont (uiFont (10.5f));

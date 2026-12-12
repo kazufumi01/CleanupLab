@@ -5,7 +5,7 @@
 ## 概要
 - プラグイン名：Cleanup Lab（by Johan Plus Kei）
 - 種別：オーディオプラグイン（AU / VST3 / Standalone）、Lab シリーズのミックストレーニング第2弾（Mix Balance Lab の次）
-- 識別情報：フォルダ `CleanupLab` / ver `0.1.3` / PLUGIN_CODE `Cln1` / 製造者 `Jpkl` / BUNDLE_ID `com.jpk.cleanuplab`
+- 識別情報：フォルダ `CleanupLab` / ver `0.1.6` / PLUGIN_CODE `Cln1` / 製造者 `Jpkl` / BUNDLE_ID `com.jpk.cleanuplab`
 - 一行で言うと：クリーンな素材に「正解の分かっている汚れ」を内部で混ぜ、EQ・ダイナミックEQ・ゲート・レゾナンスサプレッサーで取り除かせ、元のクリーン音との差で採点するトレーニングプラグイン。
 - 言語：日本語／英語（UI で切替）
 
@@ -72,7 +72,7 @@
 |---|---|---|---|
 | stage | 0–1（P2以降で拡張：末尾に値を足す） | 1 | 出題の種類 |
 | monitor | Clean / Dirty / Processed / Delta | Processed | |
-| source | Input / Demo | Input | Demo は内蔵4ステム素材（StemSynth流用） |
+| source | Input / Demo / Sample | Input | Demo は内蔵4ステム素材、Sample は ~/Music/JPK Lab Samples の WAV/AIFF/FLAC（ループ） |
 | demoVar | 0–4 | 0 | デモ素材のパターン |
 | hpfOn / hpfFreq / hpfSlope | Off-On / 20–1000Hz / 6,12,24,48 | Off / 30Hz / 24 | |
 | lpfOn / lpfFreq / lpfSlope | Off-On / 1k–20kHz / 6,12,24,48 | Off / 18kHz / 24 | |
@@ -111,3 +111,8 @@
 - 表示：スペクトル上に ◇D1（ドラッグで周波数、ホイールで Q）、下向きの GR バー（薄い部分＝Range）。操作パネルに GR メーター。
 - 道具が入りきらない時（自由練習）は「フィルター／ベル／ダイナミック」のタブで切り替え。
 - メーターの高域帯は表記を「14kHz<」にする。
+
+## 共通コア・A/B（v0.1.6〜）
+- jpk-lab-core（ThirdParty/jpk-lab-core/src、vendor 方式）の MeterDSP・Meters・LevelMatch・SampleSource・StemSynth・ScalingEditor を使う。製品側で直接編集しない。
+- 「音量をそろえる」（パラメーター matchLvl、末尾追加、既定オフ）：Processed をモニターしている時だけ、Dirty と同じラウドネス（K特性・3秒窓、±18dB）に合わせる。メーター・採点は合わせる前の信号で計る。
+- 素材（Source＝Sample）：素材フォルダの一覧から選ぶ。「素材フォルダを開く…」でフォルダを作って Finder で開く。選んだファイルは state に保存し、開き直し・サンプルレート変更時に読み直す。

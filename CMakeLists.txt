@@ -3,7 +3,7 @@ set(CMAKE_OSX_DEPLOYMENT_TARGET "11.0" CACHE STRING "")
 if(APPLE)
   set(CMAKE_OSX_ARCHITECTURES "arm64;x86_64" CACHE STRING "")
 endif()
-project(CleanupLab VERSION 0.1.5)
+project(CleanupLab VERSION 0.1.6)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
@@ -42,6 +42,9 @@ juce_add_plugin(CleanupLab
 target_sources(CleanupLab PRIVATE
   Source/PluginProcessor.cpp
   Source/PluginEditor.cpp)
+
+# jpk-lab-core (shared code, synced by jpk-lab-core/tools/vendor.sh; do not edit the copy)
+target_include_directories(CleanupLab PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/ThirdParty/jpk-lab-core/src)
 
 target_compile_definitions(CleanupLab PUBLIC
   JUCE_WEB_BROWSER=0

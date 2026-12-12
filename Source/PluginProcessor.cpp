@@ -41,7 +41,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout CleanupProcessor::createLayo
 
     l.add (std::make_unique<AudioParameterChoice> (ParameterID { pid::stage, 1 },   "Stage",   StringArray { "Stage 0: HPF/LPF", "Stage 1: EQ" }, 1));
     l.add (std::make_unique<AudioParameterChoice> (ParameterID { pid::monitor, 1 }, "Monitor", StringArray { "Clean", "Dirty", "Processed", "Delta" }, 2));
-    l.add (std::make_unique<AudioParameterChoice> (ParameterID { pid::source, 1 },  "Source",  StringArray { "Input", "Demo" }, 0));
+    l.add (std::make_unique<AudioParameterChoice> (ParameterID { pid::source, 1 },  "Source",  StringArray { "Input", "Demo", "Sample" }, 0));
     l.add (std::make_unique<AudioParameterInt>    (ParameterID { pid::demoVar, 1 }, "Demo Pattern", 0, StemSynth::kNumVariations - 1, 0));
 
     l.add (std::make_unique<AudioParameterBool>   (ParameterID { pid::hpfOn, 1 },    "HPF On", false));
@@ -76,6 +76,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout CleanupProcessor::createLayo
         l.add (std::make_unique<AudioParameterFloat>  (ParameterID { dynId (k, "Atk"), 1 },   n + "Attack", logRange (0.1f, 100.0f), 5.0f, ms));
         l.add (std::make_unique<AudioParameterFloat>  (ParameterID { dynId (k, "Rel"), 1 },   n + "Release", logRange (5.0f, 1000.0f), 80.0f, ms));
     }
+    l.add (std::make_unique<AudioParameterBool> (ParameterID { pid::matchLvl, 1 }, "Level Match", false));
     return l;
 }
 
@@ -95,6 +96,8 @@ void CleanupProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     analyzer.setSampleRate (sr);
     meters.prepare (sr);
     dynMeasure.prepare (sr);
+    levelMatch.prepare (sr);
+    if (uiState.hasProperty ("sampleFile")) loadSampleLater = true;
     activity.assign ((size_t) samplesPerBlock, 0.0f);
     for (auto* b : { &cleanBuf, &dirtyBuf, &noiseBuf, &noiseOutBuf, &cleanOutBuf })
         b->setSize (2, samplesPerBlock, false, true, true);
@@ -148,7 +151,9 @@ void CleanupProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
     }
 
     // 1) Source → clean x
-    const bool useDemo = apvts.getRawParameterValue (pid::source)->load() > 0.5f;
+    const int src = (int) apvts.getRawParameterValue (pid::source)->load();
+    const bool useDemo = src == 1;
+    if (src == 2) { samples.render (buffer, nCh, n); if (lastDemoVar != -2) { lastDemoVar = -2; analyzerResetPending = true; } }
     const int dv = (int) apvts.getRawParameterValue (pid::demoVar)->load();
     if (useDemo)
     {
@@ -163,7 +168,7 @@ void CleanupProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
         }
         demo.advance (n);
     }
-    else if (lastDemoVar != -1) { lastDemoVar = -1; analyzerResetPending = true; }
+    else if (src == 0 && lastDemoVar != -1) { lastDemoVar = -1; analyzerResetPending = true; }
 
     for (int c = 0; c < nCh; ++c) cleanBuf.copyFrom (c, 0, buffer, c, 0, n);
 
@@ -201,8 +206,10 @@ void CleanupProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
         meters.process (mb, nCh, n, vuRefDb());
     }
 
-    // 5) Monitor
+    // 5) Monitor (level-matched A/B: Processed is brought to the loudness of Dirty)
+    levelMatch.measure (dirtyBuf, buffer, nCh, n);
     const int mon = (int) apvts.getRawParameterValue (pid::monitor)->load();
+    levelMatch.apply (buffer, nCh, n, mon == 2 && apvts.getRawParameterValue (pid::matchLvl)->load() > 0.5f);
     if (mon == 0)      for (int c = 0; c < nCh; ++c) buffer.copyFrom (c, 0, cleanBuf, c, 0, n);
     else if (mon == 1) for (int c = 0; c < nCh; ++c) buffer.copyFrom (c, 0, dirtyBuf, c, 0, n);
     else if (mon == 3)
@@ -219,7 +226,23 @@ void CleanupProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
 }
 
 //==============================================================================
-void CleanupProcessor::timerCallback() { pollAnalysis(); }
+void CleanupProcessor::timerCallback()
+{
+    if (loadSampleLater.exchange (false))
+    {
+        const juce::File f (uiState.getProperty ("sampleFile").toString());
+        if (f.existsAsFile()) samples.load (f, sr);
+    }
+    pollAnalysis();
+}
+
+bool CleanupProcessor::loadSample (const juce::File& f)
+{
+    if (! samples.load (f, sr)) return false;
+    uiState.setProperty ("sampleFile", f.getFullPathName(), nullptr);
+    analyzerResetPending = true;
+    return true;
+}
 
 void CleanupProcessor::pollAnalysis()
 {
@@ -396,6 +419,7 @@ void CleanupProcessor::setStateInformation (const void* data, int size)
     if (params.isValid()) apvts.replaceState (params);
     auto ui = root.getChildWithName ("UI");
     if (ui.isValid()) uiState.copyPropertiesFrom (ui, nullptr);
+    if (uiState.hasProperty ("sampleFile")) loadSampleLater = true;
     auto ch = root.getChildWithName ("Challenge");
     if (ch.isValid() && ch.hasProperty ("mission"))   // problems are deterministic from (mission, seed)
         applyMission ((int) ch.getProperty ("mission", 0), (uint32_t) (juce::int64) ch.getProperty ("seed", 0), (int) ch.getProperty ("choice", -1));

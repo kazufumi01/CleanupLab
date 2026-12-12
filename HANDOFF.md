@@ -5,10 +5,11 @@
 
 ## 現在地（手動/AI更新欄）
 - 最終更新：2026-12-12 Claude（Opus 5.5）3章ダイナミック追加
-- バージョン（CMakeLists.txt）：0.1.5（判定レベル・ヒント・アドバイス・文字拡大で +0.0.1 済）
+- バージョン（CMakeLists.txt）：0.1.6（jpk-lab-core 移行・音量をそろえた A/B・素材フォルダで +0.0.1 済）。auval PASS
 - ビルド・auval・実機確認：build.log 参照（Mac）。DAW 実機での試聴は未確認。Windows 未確認。
 - いま取り組んでいること：ミッション制（Missions.h）の完成度上げ
 - 済んだこと（直近）：
+  - jpk-lab-core 0.1.0 へ移行（ThirdParty/jpk-lab-core。更新は ../jpk-lab-core/tools/vendor.sh .）、音量をそろえる A/B、Source＝Sample
   - 判定レベル（初級/中級/上級）、ヒント2段階、アドバイス文（coachText）、合格時の解説、文字1.15倍＋表示倍率メニュー
   - ダイナミック：CleanDSP.h（DynPeak 汚れ、ユーザー側ダイナミック2バンド、DynMeasure）、3章 3-1〜3-4、GR メーター、自由練習のタブ化、「14kHz<」表記
   - Source/Meters.h：Peak/RMS/VU/LUFS-M,S,I/帯域RMS（Clean/Dirty/処理後）、右側にメーターパネル＋VU針、0章（0-1, 0-2）
