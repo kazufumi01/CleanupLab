@@ -25,6 +25,8 @@ static const char* vuRef    = "vuRef";     // 0VU = 0:-18, 1:-14, 2:-20 dBFS (si
 static const char* matchLvl = "matchLvl";
 // gate / expander (appended after matchLvl): gOn, gThr, gRange, gRatio, gAtk, gHold, gRel
 static const char* inTrim   = "inTrim";    // Input source trim (dB), appended after the gate  // level-matched A/B: Processed is brought to the loudness of Dirty (appended after the dynamic bands)
+// resonance suppressor (Dynamic Cleanup Lab only, after inTrim): rOn, rDepth, rThr, rRange, rLo, rHi, rAtk, rRel
+// Cleanup Lab (static edition) has no dynamic, gate or suppressor parameters.
 // dynamic bands: d1On, d1Type, d1Freq, d1Q, d1Thr, d1Ratio, d1Range, d1Atk, d1Rel (and d2…) — appended after vuRef
 }
 
@@ -40,6 +42,7 @@ struct MissionResult
     cl::ScoreResult match;
     cl::DynMeasure::Result dyn;
     cl::GateMeasure::Result gate;
+    cl::ResoMeasure::Result reso;
 };
 
 struct AnswerSlot
@@ -48,6 +51,7 @@ struct AnswerSlot
     cl::ChainParams params;
     cl::Analyzer::NoiseResult noise;
     cl::DynMeasure::Result dyn;
+    cl::ResoMeasure::Result reso;
 };
 
 class CleanupProcessor : public juce::AudioProcessor, private juce::Timer
@@ -64,7 +68,7 @@ public:
 
     juce::AudioProcessorEditor* createEditor() override;
     bool hasEditor() const override { return true; }
-    const juce::String getName() const override { return "Cleanup Lab"; }
+    const juce::String getName() const override { return cl::kDynamicEdition ? "Dynamic Cleanup Lab" : "Cleanup Lab"; }
     bool acceptsMidi() const override { return false; }
     bool producesMidi() const override { return false; }
     double getTailLengthSeconds() const override { return 0.0; }
@@ -96,6 +100,9 @@ public:
     float getGainReduction (int k) const { return chain.gainReduction (k); }
     float levelMatchGainDb() const { return levelMatch.gainDbForUi(); }
     float getGateReduction() const { return chain.gateReduction(); }
+    float resoDisplayGr (int i) const { return reso.displayGr (i); }   // suppressor gain (dB ≤ 0) on a log axis, see jpk::ResonanceSuppressor
+    float resoMaxGr() const { return reso.maxGr(); }
+    float recentResoGrMax() const { return resoRecent; }
     // progress: missions passed (kept in the session and in the shared JPK settings file)
     bool isPassed (int missionIdx) const;
     void markPassed (int missionIdx);
@@ -144,6 +151,10 @@ private:
     jpk::MeterBank meters;
     cl::DynMeasure dynMeasure;
     cl::GateMeasure gateMeasure;
+    cl::ResoMeasure resoMeasure;
+    jpk::ResonanceSuppressor reso;
+    std::array<cl::FixedDelay, 11> refDelay;   // Dynamic edition: clean, dirty, noise, noiseOut, cleanOut (L/R) + activity, by the suppressor latency
+    float resoRecent = 0.0f;
     MissionResult result;
     StemSynth demo;
     jpk::LevelMatch levelMatch;
@@ -167,7 +178,7 @@ private:
     float gateRecentMin = 0.0f, gateRecentMax = 0.0f;
 
     // tool limits for the audio thread
-    std::atomic<bool> allowHpf { true }, allowLpf { true }, allowGate { true };
+    std::atomic<bool> allowHpf { true }, allowLpf { true }, allowGate { true }, allowReso { true };
     std::atomic<int> demoStem { -1 };   // −1 = full mix, 0..3 = one stem (gate missions)
     std::atomic<int> allowBands { cl::kNumBands }, lockSlope { -1 }, allowDyn { cl::kNumDyn }, lockDynType { -1 };
     std::atomic<float> lockQ { 0.0f };

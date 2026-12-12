@@ -19,4 +19,6 @@ cmake -B build -G "Unix Makefiles" -DCMAKE_BUILD_TYPE=Release \
   -DPLUG=$(cd .. && pwd)
 cmake --build build --config Release -j$(sysctl -n hw.ncpu)
 ./build/DspTest_artefacts/Release/DspTest | tee shots/dsp.txt
+./build/DspTestDyn_artefacts/Release/DspTestDyn | tee shots/dsp_dyn.txt
 ./build/ShotTest_artefacts/Release/ShotTest shots
+./build/ShotTestDyn_artefacts/Release/ShotTestDyn shots

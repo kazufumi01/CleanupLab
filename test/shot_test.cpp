@@ -40,6 +40,40 @@ int main (int argc, char** argv)
     auto set = [&] (const juce::String& id, float v) { auto* p = proc.apvts.getParameter (id); p->setValueNotifyingHost (p->convertTo0to1 (v)); };
     set (pid::source, 1.0f);
 
+#if CL_DYNAMIC
+    // Dynamic edition
+    // 1-1: dynamic EQ
+    proc.setMission (idx ("1-1"));
+    { const auto& it = proc.getChallenge().items[0];
+      set (dynId (0, "Freq"), it.freq); set (dynId (0, "Q"), it.q); set (dynId (0, "Thr"), -29.0f); set (dynId (0, "Range"), it.gainDb + 1.0f); set (dynId (0, "Atk"), 2.0f); }
+    runAudio (proc, 6.0); shot (proc, dir, "d11_dyn");
+    // 2-1 gate
+    proc.setMission (idx ("2-1"));
+    set ("gThr", -28.0f); set ("gAtk", 0.5f); set ("gHold", 40.0f); set ("gRel", 100.0f);
+    runAudio (proc, 6.0); shot (proc, dir, "d21_gate");
+    // 3-1 suppressor: untouched, then set
+    proc.setMission (idx ("3-1"));
+    runAudio (proc, 4.0); shot (proc, dir, "d31_start");
+    set ("rDepth", 80.0f); set ("rThr", 3.0f); set ("rRange", 12.0f); set ("rLo", 1000.0f); set ("rHi", 8000.0f);
+    runAudio (proc, 6.0); shot (proc, dir, "d31_reso");
+    std::printf ("reso: remain %.0f%% over %.2f dB, latency %d\n", proc.getResult().reso.remainPct, proc.getResult().reso.overcutDb, proc.getLatencySamples());
+    proc.setJapanese (false); shot (proc, dir, "d31_reso_en"); proc.setJapanese (true);
+    // 3-3 compare
+    proc.setMission (idx ("3-3"));
+    { const auto& it = proc.getChallenge().items[0];
+      for (int k = 0; k < 3; ++k) { set (bandId (k, "Freq"), it.freq * std::pow (3.5f, (k + 0.5f) / 3.0f)); set (bandId (k, "Gain"), -6.0f); set (bandId (k, "Q"), 2.0f); }
+      runAudio (proc, 5.0); proc.saveSlot();
+      proc.chooseMethod (1);
+      for (int k = 0; k < 2; ++k) { set (dynId (k, "Freq"), it.freq * std::pow (3.5f, (k + 0.5f) / 2.0f)); set (dynId (k, "Q"), 1.5f); set (dynId (k, "Thr"), -35.0f); set (dynId (k, "Range"), 9.0f); set (dynId (k, "Atk"), 2.0f); }
+      runAudio (proc, 5.0); proc.saveSlot();
+      proc.chooseMethod (2);
+      set ("rDepth", 80.0f); set ("rThr", 3.0f); set ("rRange", 12.0f); set ("rLo", 1000.0f); set ("rHi", 8000.0f);
+      runAudio (proc, 5.0); proc.saveSlot(); }
+    runAudio (proc, 1.0); shot (proc, dir, "d33_compare");
+    // free practice: tabs
+    proc.setMission (idx ("9-2"));
+    runAudio (proc, 3.0); shot (proc, dir, "d92_free");
+#else
     // 1-1: rumble × low cut, partially solved
     proc.setMission (idx ("1-1"));
     set (pid::hpfFreq, proc.getChallenge().items[0].freq * 1.2f); set (pid::hpfSlope, 3.0f);
@@ -82,24 +116,6 @@ int main (int argc, char** argv)
     set (pid::hpfFreq, proc.getChallenge().items[0].freq * 1.3f); set (pid::hpfSlope, 3.0f);
     set (pid::monitor, 2.0f);
     runAudio (proc, 5.0); shot (proc, dir, "m01_answered");
-    // 3-1: dynamic EQ
-    proc.setMission (idx ("3-1"));
-    { const auto& it = proc.getChallenge().items[0];
-      set (dynId (0, "Freq"), it.freq); set (dynId (0, "Q"), it.q); set (dynId (0, "Thr"), -29.0f); set (dynId (0, "Range"), it.gainDb + 1.0f); set (dynId (0, "Atk"), 2.0f); }
-    runAudio (proc, 6.0); shot (proc, dir, "m31_dyn");
-    // 3-4: static vs dynamic
-    proc.setMission (idx ("3-4"));
-    { const auto& it = proc.getChallenge().items[0];
-      set (bandId (0, "Freq"), it.freq); set (bandId (0, "Q"), it.q); set (bandId (0, "Gain"), -it.gainDb * 0.6f);
-      runAudio (proc, 5.0); proc.saveSlot();
-      proc.chooseMethod (1);
-      set (dynId (0, "Freq"), it.freq); set (dynId (0, "Q"), it.q); set (dynId (0, "Thr"), -29.0f); set (dynId (0, "Range"), it.gainDb + 1.0f); set (dynId (0, "Atk"), 2.0f);
-      runAudio (proc, 5.0); proc.saveSlot();
-      proc.chooseMethod (2);
-      set (bandId (0, "Freq"), it.freq); set (bandId (0, "Q"), it.q); set (bandId (0, "Gain"), -2.0f);
-      set (dynId (0, "Freq"), it.freq); set (dynId (0, "Q"), it.q); set (dynId (0, "Thr"), -29.0f); set (dynId (0, "Range"), it.gainDb - 1.0f); set (dynId (0, "Atk"), 2.0f);
-      runAudio (proc, 5.0); proc.saveSlot(); }
-    runAudio (proc, 1.0); shot (proc, dir, "m34_compare");
     // level match: a +6 dB bell makes Processed louder; the match gain should go negative
     proc.setMission (idx ("1-3"));
     set (bandId (0, "Freq"), 1000.0f); set (bandId (0, "Gain"), 6.0f); set (bandId (0, "Q"), 0.7f);
@@ -131,10 +147,6 @@ int main (int argc, char** argv)
         set (pid::source, 1.0f);
     }
 
-    // 4-1 gate
-    proc.setMission (idx ("4-1"));
-    set ("gThr", -28.0f); set ("gAtk", 0.5f); set ("gHold", 40.0f); set ("gRel", 100.0f);
-    runAudio (proc, 6.0); shot (proc, dir, "m41_gate");
     // 2-6 restraint: answer "leave it"
     proc.setMission (idx ("2-6"));
     runAudio (proc, 2.0); shot (proc, dir, "m26_question");
@@ -143,5 +155,6 @@ int main (int argc, char** argv)
     // free practice: tabs
     proc.setMission (idx ("9-2"));
     runAudio (proc, 3.0); shot (proc, dir, "m42_free");
+#endif
     return 0;
 }

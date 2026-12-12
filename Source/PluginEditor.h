@@ -174,7 +174,7 @@ private:
     std::array<juce::TextButton, cl::kNumDyn> dynBtns;
     std::array<juce::Slider, 7> dynKnobs;           // Freq, Q, Thr, Range, Ratio, Atk, Rel
     std::array<juce::Label, 7> dynLabels;
-    std::array<juce::TextButton, 4> tabBtns;         // when not everything fits: Filters / Bells / Dynamic / Gate
+    std::array<juce::TextButton, 5> tabBtns;         // when not everything fits: Filters / Bells / Dynamic / Gate / Suppressor
     std::unique_ptr<BA> dynOnAtt;
     std::unique_ptr<CA> dynTypeAtt;
     std::array<std::unique_ptr<SA>, 7> dynAtts;
@@ -184,6 +184,13 @@ private:
     std::array<juce::Label, 6> gateLabels;
     std::unique_ptr<BA> gateOnAtt;
     std::array<std::unique_ptr<SA>, 6> gateAtts;
+    // resonance suppressor (Dynamic Cleanup Lab)
+    juce::ToggleButton resoOn;
+    std::array<juce::Slider, 7> resoKnobs;          // Depth, Selectivity, Max GR, Lo, Hi, Attack, Release
+    std::array<juce::Label, 7> resoLabels;
+    std::unique_ptr<BA> resoOnAtt;
+    std::array<std::unique_ptr<SA>, 7> resoAtts;
+    juce::Rectangle<int> resoArea, resoGrArea;
     int lastPassedCount = -1;
 
     std::unique_ptr<CA> sourceAtt, hpfSlopeAtt, lpfSlopeAtt;
@@ -199,5 +206,5 @@ private:
 class CleanupEditor : public ScalingEditor<CleanupView, CleanupProcessor>
 {
 public:
-    explicit CleanupEditor (CleanupProcessor& p) : ScalingEditor (p, 1180, 800, "CleanupLab") {}
+    explicit CleanupEditor (CleanupProcessor& p) : ScalingEditor (p, 1180, 800, cl::kDynamicEdition ? "DynamicCleanupLab" : "CleanupLab") {}
 };

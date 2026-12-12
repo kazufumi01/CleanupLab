@@ -129,3 +129,30 @@
 - 素材の基準レベルは −18 dBFS RMS（ゲート付き、0VU 付近）。Demo は起動時に各パターン（ミックス／各ステム）を測って補正、Sample は読み込み時に正規化（jpk-lab-core 0.1.1）、Input は「入力を −18dB に」ボタンで約3秒測って inTrim（末尾追加、−30〜+30dB）を設定。
 - Demo／Sample に再生・停止ボタン（停止中は無音、再生で頭から）。
 - ダイナミック（DynMeasure）とゲート（GateMeasure）の判定は直近約3秒の減衰付き集計（以前は開始からの累積で、設定を戻しても悪い値が残っていた）。
+
+## 2本に分割（v0.2.0〜）
+同じソースから CMake で2つのプラグインを作る（`CL_DYNAMIC` で切り替え、CleanDSP.h 冒頭）。
+
+| | Cleanup Lab | Dynamic Cleanup Lab |
+|---|---|---|
+| PLUGIN_CODE / BUNDLE_ID | Cln1 / com.jpk.cleanuplab | Dcl1 / com.jpk.dynamiccleanuplab |
+| 章 | 0 メーター、1 道具1つ、2 方法を選ぶ、9 自由練習（14ミッション） | 1 ダイナミックEQ（旧3章）、2 ゲート（旧4章）、3 レゾナンスサプレッサー、9 自由練習（11ミッション） |
+| 道具 | HPF・LPF・ベル6（ノッチ） | ベル・ダイナミック2・ゲート・サプレッサー（ミッションごとに制限） |
+| パラメーター | ダイナミック・ゲート・サプレッサーは持たない | 全部 |
+| レイテンシー | 0 | 2048 サンプル（常時。オフでも同じ） |
+| 合格の記録キー | CleanupLab.passed | DynamicCleanupLab.passed |
+
+- 2-6（触らないのが正解）の3択は「処理しない／ハイカット／ベル」（ゲートは静的版にないため）。
+- Dynamic 版：ユーザーチェーン → サプレッサー。Clean・Dirty・ノイズ・計測用チェーン出力・活動量は N サンプル遅らせて揃える（モニター切替・Delta・判定がずれない）。
+
+## レゾナンスサプレッサー（Dynamic v0.2.0〜）
+- DSP：jpk-lab-core 0.1.2 `ResonanceSuppressor.h`（Web reso-lab の RSCore/RSStream を移植。STFT 2048、hop 512、ステレオリンク）。
+- パラメーター（末尾に追加）：rOn, rDepth(0〜100%), rThr＝選択性(0〜12dB), rRange＝最大GR(1〜24dB), rLo, rHi, rAtk, rRel。width 1oct・hold 80Hz・GR 平滑 0.25oct は固定。
+- ミッション開始時は On・Depth 0（何も削らない）から。
+- 汚れ MovingRes：Q 6〜10、+9〜12dB の山 3〜4 個が、それぞれ自分の受け持ち帯域（1.5kHz×3.5 を等分）の中で 0.3〜0.9 秒ごとに跳んで 30ms で移動。
+- 計測 ResoMeasure：STFT 2048・hop 1024・1/6oct（0.8〜8kHz）で、フレームごとに 処理後−Clean を集計（直近約3秒）。
+  - 共鳴の残り％＝Σmax(0, 処理後−Clean) ÷ Σmax(0, Dirty−Clean)
+  - 削りすぎ dB＝max(0, Clean−処理後) の平均
+- 基準（上級）：3-1 残り 55%・削りすぎ 0.8dB、3-2 60%・0.8dB、9-2 60%・0.9dB。初級×1.4／中級×1.2（残り）、×2／×1.5（削りすぎ）。
+- 得点：ReduceNoise と同じ形（未処理 0 点、残りが基準に届けば 100、削りすぎが基準を超えた分だけ減点）。
+- 3-3 比較：案A ベル3つ／案B ダイナミック2つ／案C サプレッサー。

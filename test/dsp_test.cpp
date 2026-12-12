@@ -5,6 +5,7 @@
 #include "StemSynth.h"
 #include "Missions.h"
 #include "Meters.h"
+#include "ResonanceSuppressor.h"
 #include <cstdio>
 
 using namespace cl;
@@ -127,10 +128,165 @@ static GateMeasure::Result runGate (const DirtSpec& spec, const ChainParams& p, 
     return gm.read();
 }
 
+#if CL_DYNAMIC
+ #define CODES_DYN std::initializer_list<const char*> { "1-1", "1-2", "1-3" }
+ #define CODES_GATE std::initializer_list<const char*> { "2-1", "2-2" }
+#else
+ #define CODES_DYN std::initializer_list<const char*> {}
+ #define CODES_GATE std::initializer_list<const char*> {}
+#endif
+
+static ResoMeasure::Result runReso (const DirtSpec& spec, const ChainParams& p, int var, double seconds, float* grMax = nullptr)
+{
+    // same signal flow as the Dynamic edition: chain → suppressor (latency N), references delayed by N
+    const double fs = 48000.0; const int blk = 512;
+    static StemSynth demo; static bool ready = false;
+    if (! ready) { demo.prepare (fs); ready = true; }
+    demo.setVariation (var); demo.resetPosition();
+    DirtEngine dirt; dirt.prepare (fs); dirt.apply (spec);
+    CleanChain chain; chain.prepare (fs);
+    jpk::ResonanceSuppressor rs; rs.prepare (fs);
+    ResoMeasure rm; rm.prepare (fs); rm.setBand (800.0f, 8000.0f);
+    FixedDelay dc, dd; dc.prepare (jpk::ResonanceSuppressor::latencySamples()); dd.prepare (jpk::ResonanceSuppressor::latencySamples());
+    juce::AudioBuffer<float> buf (2, blk);
+    std::vector<float> mc (blk), md (blk), mp (blk);
+    float g = 0.0f;
+    // demo at −18 dBFS like the plugin (mix gain measured once)
+    static float mixGain = 0.0f; static int mixVar = -1;
+    if (mixVar != var)
+    {
+        float L[4], R[4]; double sum = 0, be = 0; long long cnt = 0; const int bl = (int) (fs * 0.05);
+        for (int i = 0; i < (int) (fs * 8.0); ++i)
+        {
+            demo.getSampleFrame (i, L, R);
+            const float l = 0.7f * (L[0] + L[1] + L[2] + L[3]), r = 0.7f * (R[0] + R[1] + R[2] + R[3]);
+            be += 0.5 * ((double) l * l + (double) r * r);
+            if ((i + 1) % bl == 0) { const double ms = be / bl; if (ms > 1e-7) { sum += ms; ++cnt; } be = 0; }
+        }
+        mixGain = juce::Decibels::decibelsToGain ((float) (-18.0 - 10.0 * std::log10 (sum / std::max (1LL, cnt))));
+        mixVar = var; demo.resetPosition();
+    }
+    for (int b = 0; b < (int) (seconds * fs / blk); ++b)
+    {
+        float L[4], R[4];
+        for (int i = 0; i < blk; ++i) { demo.getSampleFrame (i, L, R); buf.setSample (0, i, mixGain * 0.7f * (L[0] + L[1] + L[2] + L[3])); buf.setSample (1, i, mixGain * 0.7f * (R[0] + R[1] + R[2] + R[3])); }
+        demo.advance (blk);
+        for (int i = 0; i < blk; ++i) mc[(size_t) i] = 0.5f * (buf.getSample (0, i) + buf.getSample (1, i));
+        dirt.process (buf, nullptr, nullptr);
+        for (int i = 0; i < blk; ++i) md[(size_t) i] = 0.5f * (buf.getSample (0, i) + buf.getSample (1, i));
+        chain.process (buf, p);
+        rs.process (buf, 2, blk, p.reso);
+        g = std::max (g, rs.maxGr());
+        for (int i = 0; i < blk; ++i) mp[(size_t) i] = 0.5f * (buf.getSample (0, i) + buf.getSample (1, i));
+        dc.process (mc.data(), blk); dd.process (md.data(), blk);
+        rm.process (mc.data(), md.data(), mp.data(), blk);
+    }
+    if (grMax) *grMax = g;
+    return rm.read();
+}
+
+static void resoCalib()
+{
+    std::printf ("\n== moving resonances: remain %% / over-cut dB ==\n");
+    for (const char* code : { "3-1", "3-2" })
+    {
+        int mi = 0; for (int i = 0; i < (int) missions().size(); ++i) if (juce::String (missions()[(size_t) i].code) == code) mi = i;
+        for (uint32_t seed = 1; seed <= 2; ++seed)
+            for (int var : { 0, 2 })
+            {
+                auto sp = makeMissionDirt (mi, seed);
+                const auto& it = sp.items[0];
+                ChainParams none;
+                auto r0 = runReso (sp, none, var, 10.0);
+                std::printf (" %s seed%u var%d  (%d res, %.0f Hz.. Q%.1f +%.1f dB)  untouched: remain %3.0f%% over %.2f  (dirty excess %.2f dB)\n",
+                             code, seed, var, it.category, it.freq, it.q, it.gainDb, r0.remainPct, r0.overcutDb, r0.excessDirtyDb);
+                // static: one bell per resonance area, centre, Q 2, −6 dB
+                {
+                    ChainParams st; const int n = it.category;
+                    for (int k = 0; k < std::min (n, 3); ++k)
+                    {
+                        st.bOn[(size_t) k] = true; st.bFreq[(size_t) k] = it.freq * std::pow (3.5f, (k + 0.5f) / n); st.bQ[(size_t) k] = 2.0f; st.bGain[(size_t) k] = -6.0f;
+                    }
+                    auto r = runReso (sp, st, var, 10.0);
+                    std::printf ("     static bells x%d -6dB Q2          remain %3.0f%% over %.2f\n", std::min (n, 3), r.remainPct, r.overcutDb);
+                }
+                // dynamic EQ: two bands in the area
+                {
+                    float best = 1e9f; ResoMeasure::Result br; float bt = 0;
+                    for (float thr = -50.0f; thr <= -20.0f; thr += 5.0f)
+                    {
+                        ChainParams dy;
+                        for (int k = 0; k < 2; ++k)
+                        {
+                            auto& d = dy.dyn[(size_t) k];
+                            d.on = true; d.type = 0; d.freq = it.freq * std::pow (3.5f, (k + 0.5f) / 2.0f); d.q = 1.5f; d.thrDb = thr; d.ratio = 4.0f; d.rangeDb = 9.0f; d.atkMs = 2.0f; d.relMs = 80.0f;
+                        }
+                        auto r = runReso (sp, dy, var, 10.0);
+                        const float cost = r.remainPct / 35.0f + r.overcutDb / 0.6f;
+                        if (cost < best) { best = cost; br = r; bt = thr; }
+                    }
+                    std::printf ("     dynamic x2 best thr %5.1f          remain %3.0f%% over %.2f\n", bt, br.remainPct, br.overcutDb);
+                }
+                // suppressor grid
+                struct Best { float cost = 1e9f; ResoMeasure::Result r; char cfg[80] = ""; } best;
+                for (float depth : { 40.0f, 60.0f, 80.0f, 100.0f })
+                    for (float thr : { 1.0f, 2.0f, 3.0f, 4.0f, 6.0f })
+                        for (float range : { 6.0f, 9.0f, 12.0f })
+                        {
+                            ChainParams rp; rp.reso.on = true; rp.reso.depth = depth; rp.reso.thrDb = thr; rp.reso.rangeDb = range;
+                            rp.reso.loHz = 1000.0f; rp.reso.hiHz = 8000.0f; rp.reso.atkMs = 3.0f; rp.reso.relMs = 80.0f;
+                            auto r = runReso (sp, rp, var, 8.0);
+                            const float cost = r.remainPct / 35.0f + r.overcutDb / 0.6f;
+                            if (depth == 60.0f && thr == 3.0f && range == 9.0f)
+                                std::printf ("     suppressor default (60/3/9)      remain %3.0f%% over %.2f\n", r.remainPct, r.overcutDb);
+                            if (cost < best.cost) { best.cost = cost; best.r = r; std::snprintf (best.cfg, sizeof best.cfg, "depth %.0f thr %.0f range %.0f", depth, thr, range); }
+                        }
+                std::printf ("     suppressor best %-20s remain %3.0f%% over %.2f\n", best.cfg, best.r.remainPct, best.r.overcutDb);
+                {   // full band (no Lo/Hi limit) with the best-ish settings
+                    ChainParams rp; rp.reso.on = true; rp.reso.depth = 80.0f; rp.reso.thrDb = 3.0f; rp.reso.rangeDb = 9.0f; rp.reso.loHz = 150.0f; rp.reso.hiHz = 18000.0f;
+                    auto r = runReso (sp, rp, var, 8.0);
+                    std::printf ("     suppressor 80/3/9 full band       remain %3.0f%% over %.2f\n", r.remainPct, r.overcutDb);
+                }
+            }
+    }
+}
+
+static void resoExplore()
+{
+    int mi = 0; for (int i = 0; i < (int) missions().size(); ++i) if (juce::String (missions()[(size_t) i].code) == "3-1") mi = i;
+    struct Row { float cost; float rem, over; char cfg[120]; };
+    for (auto [seed, var] : { std::pair<uint32_t, int> { 1, 0 }, { 2, 2 } })
+    {
+        auto sp = makeMissionDirt (mi, seed);
+        std::vector<Row> rows;
+        for (float depth : { 80.0f, 100.0f })
+         for (float thr : { 2.0f, 4.0f, 6.0f })
+          for (float range : { 9.0f, 12.0f, 18.0f })
+           for (float atk : { 1.0f, 3.0f })
+            for (float rel : { 40.0f, 80.0f })
+             for (float sm : { 0.0f, 0.25f })
+              for (int band = 0; band < 2; ++band)
+              {
+                  ChainParams rp; auto& q = rp.reso;
+                  q.on = true; q.depth = depth; q.thrDb = thr; q.rangeDb = range; q.atkMs = atk; q.relMs = rel; q.smoothOct = sm;
+                  q.loHz = band == 0 ? 1000.0f : 1300.0f; q.hiHz = band == 0 ? 8000.0f : 6000.0f;
+                  auto r = runReso (sp, rp, var, 6.0);
+                  Row row { r.remainPct / 35.0f + r.overcutDb / 0.6f, r.remainPct, r.overcutDb, "" };
+                  std::snprintf (row.cfg, sizeof row.cfg, "d%.0f thr%.0f rng%.0f atk%.0f rel%.0f sm%.2f band%d", depth, thr, range, atk, rel, sm, band);
+                  rows.push_back (row);
+              }
+        std::sort (rows.begin(), rows.end(), [] (const Row& a, const Row& b) { return a.cost < b.cost; });
+        std::printf ("seed%u var%d top:\n", seed, var);
+        for (int i = 0; i < 8; ++i) std::printf ("  %-50s remain %3.0f%% over %.2f\n", rows[(size_t) i].cfg, rows[(size_t) i].rem, rows[(size_t) i].over);
+        float minRem = 999; for (auto& r : rows) if (r.over <= 0.6f) minRem = std::min (minRem, r.rem);
+        std::printf ("  lowest remain with over <= 0.6: %.0f%%\n", minRem);
+    }
+}
+
 static void gateCalib()
 {
     std::printf ("\n== gate missions: best gap reduction within limits ==\n");
-    for (const char* code : { "4-1", "4-2" })
+    for (const char* code : CODES_GATE)
     {
         int mi = 0; for (int i = 0; i < (int) missions().size(); ++i) if (juce::String (missions()[(size_t) i].code) == code) mi = i;
         const auto& m = missions()[(size_t) mi];
@@ -161,7 +317,7 @@ static void dynCalib()
 {
     // ===== Dynamic missions calibration =====
     std::printf ("\n== dynamic missions ==\n");
-    for (const char* code : { "3-1", "3-2", "3-3" })
+    for (const char* code : CODES_DYN)
     {
         int mi = 0; for (int i = 0; i < (int) missions().size(); ++i) if (juce::String (missions()[(size_t) i].code) == code) mi = i;
         for (uint32_t seed = 1; seed <= 2; ++seed)
@@ -201,9 +357,48 @@ static void dynCalib()
 int main()
 {
     if (std::getenv ("CL_DYN")) { dynCalib(); return 0; }
+    if (std::getenv ("CL_RESO")) { resoCalib(); return 0; }
+    if (std::getenv ("CL_RESO2")) { resoExplore(); return 0; }
     if (std::getenv ("CL_GATE")) { gateCalib(); return 0; }
+    if (std::getenv ("CL_RSID"))
+    {
+        // identity: off → input delayed by N, gain 1
+        jpk::ResonanceSuppressor rs; rs.prepare (48000.0);
+        jpk::ResoParams p; p.on = false;
+        const int n = 48000; juce::AudioBuffer<float> b (2, n), ref (2, n);
+        juce::Random r (3);
+        for (int i = 0; i < n; ++i) { const float v = r.nextFloat() - 0.5f; b.setSample (0, i, v); b.setSample (1, i, -v); }
+        ref.makeCopyOf (b);
+        for (int s = 0; s < n; s += 512) { juce::AudioBuffer<float> v (b.getArrayOfWritePointers(), 2, s, std::min (512, n - s)); rs.process (v, 2, v.getNumSamples(), p); }
+        double err = 0, e = 0; const int L = jpk::ResonanceSuppressor::latencySamples();
+        for (int i = L + 4096; i < n; ++i) { const double d = b.getSample (0, i) - ref.getSample (0, i - L); err += d * d; e += (double) ref.getSample (0, i - L) * ref.getSample (0, i - L); }
+        std::printf ("RS identity: latency %d, error %.1f dB\n", L, 10.0 * std::log10 (err / e + 1e-30));
+        return 0;
+    }
     int fails = 0;
     auto expect = [&] (bool ok, const char* what) { if (! ok) { std::printf ("  FAIL: %s\n", what); ++fails; } };
+    if (kDynamicEdition)
+    {
+        // Dynamic Cleanup Lab: the suppressor must beat static bells on moving resonances, and its default must not over-cut
+        int mi = 0; for (int i = 0; i < (int) missions().size(); ++i) if (juce::String (missions()[(size_t) i].code) == "3-1") mi = i;
+        auto sp = makeMissionDirt (mi, 1);
+        ChainParams none;
+        auto r0 = runReso (sp, none, 0, 8.0);
+        ChainParams rp; rp.reso.on = true; rp.reso.depth = 80.0f; rp.reso.thrDb = 3.0f; rp.reso.rangeDb = 12.0f; rp.reso.loHz = 1000.0f; rp.reso.hiHz = 8000.0f;
+        float gr = 0.0f;
+        auto r1 = runReso (sp, rp, 0, 8.0, &gr);
+        ChainParams off; off.reso.on = false;
+        auto r2 = runReso (sp, off, 0, 8.0);
+        std::printf ("reso 3-1: untouched remain %.0f%% | suppressor remain %.0f%% over %.2f (GR max %.1f) | off remain %.0f%%\n", r0.remainPct, r1.remainPct, r1.overcutDb, gr, r2.remainPct);
+        expect (r0.valid && r1.valid, "reso measure valid");
+        expect (r0.remainPct > 95.0f, "untouched should leave ~100 %");
+        expect (std::abs (r2.remainPct - r0.remainPct) < 3.0f, "suppressor off must be transparent (only delayed)");
+        expect (r1.remainPct < 60.0f, "suppressor should remove a good part of the resonances");
+        dynCalib();
+        gateCalib();
+        std::printf (fails == 0 ? "\nALL PASS\n" : "\n%d FAIL\n", fails);
+        return fails;
+    }
 
     // --- Stage 1: one peak at 300 Hz +7 dB Q 3
     DirtSpec s1; s1.stage = 1;

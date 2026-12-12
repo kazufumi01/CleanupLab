@@ -23,6 +23,7 @@ CleanupProcessor::CleanupProcessor()
                           .withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
       apvts (*this, nullptr, "PARAMS", createLayout())
 {
+    if (cl::kDynamicEdition) setLatencySamples (jpk::ResonanceSuppressor::latencySamples());
     applyMission (0, (uint32_t) juce::Random::getSystemRandom().nextInt(), -1);
     prepareTools();
     startTimerHz (30);
@@ -64,7 +65,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout CleanupProcessor::createLayo
     l.add (std::make_unique<AudioParameterChoice> (ParameterID { pid::vuRef, 1 }, "VU Reference", StringArray { "0VU = -18 dBFS", "0VU = -14 dBFS", "0VU = -20 dBFS" }, 0));
     auto ms = AudioParameterFloatAttributes().withLabel ("ms").withStringFromValueFunction ([] (float v, int) { return String (v, v < 10.0f ? 1 : 0); });
     auto ra = AudioParameterFloatAttributes().withStringFromValueFunction ([] (float v, int) { return String (v, 1) + ":1"; });
-    for (int k = 0; k < cl::kNumDyn; ++k)
+    for (int k = 0; k < (cl::kDynamicEdition ? cl::kNumDyn : 0); ++k)
     {
         const String n = "Dyn " + String (k + 1) + " ";
         l.add (std::make_unique<AudioParameterBool>   (ParameterID { dynId (k, "On"), 1 },    n + "On", false));
@@ -78,6 +79,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout CleanupProcessor::createLayo
         l.add (std::make_unique<AudioParameterFloat>  (ParameterID { dynId (k, "Rel"), 1 },   n + "Release", logRange (5.0f, 1000.0f), 80.0f, ms));
     }
     l.add (std::make_unique<AudioParameterBool> (ParameterID { pid::matchLvl, 1 }, "Level Match", false));
+    if (cl::kDynamicEdition)
+    {
     l.add (std::make_unique<AudioParameterBool>  (ParameterID { "gOn", 1 },    "Gate On", false));
     l.add (std::make_unique<AudioParameterFloat> (ParameterID { "gThr", 1 },   "Gate Threshold", NormalisableRange<float> (-80.0f, 0.0f, 0.1f), -60.0f, db));
     l.add (std::make_unique<AudioParameterFloat> (ParameterID { "gRange", 1 }, "Gate Range", NormalisableRange<float> (0.0f, 80.0f, 0.1f), 40.0f, db));
@@ -85,7 +88,21 @@ juce::AudioProcessorValueTreeState::ParameterLayout CleanupProcessor::createLayo
     l.add (std::make_unique<AudioParameterFloat> (ParameterID { "gAtk", 1 },   "Gate Attack", logRange (0.05f, 50.0f), 1.0f, ms));
     l.add (std::make_unique<AudioParameterFloat> (ParameterID { "gHold", 1 },  "Gate Hold", NormalisableRange<float> (0.0f, 200.0f, 0.1f), 20.0f, ms));
     l.add (std::make_unique<AudioParameterFloat> (ParameterID { "gRel", 1 },   "Gate Release", logRange (5.0f, 1000.0f), 100.0f, ms));
+    }
     l.add (std::make_unique<AudioParameterFloat> (ParameterID { pid::inTrim, 1 }, "Input Trim", NormalisableRange<float> (-30.0f, 30.0f, 0.1f), 0.0f, db));
+    if (cl::kDynamicEdition)
+    {
+        // resonance suppressor: same parameters and ranges as the web reso-lab
+        auto pc = AudioParameterFloatAttributes().withLabel ("%").withStringFromValueFunction ([] (float v, int) { return String ((int) std::round (v)); });
+        l.add (std::make_unique<AudioParameterBool>  (ParameterID { "rOn", 1 },    "Suppressor On", false));
+        l.add (std::make_unique<AudioParameterFloat> (ParameterID { "rDepth", 1 }, "Suppressor Depth", NormalisableRange<float> (0.0f, 100.0f, 1.0f), 60.0f, pc));
+        l.add (std::make_unique<AudioParameterFloat> (ParameterID { "rThr", 1 },   "Suppressor Selectivity", NormalisableRange<float> (0.0f, 12.0f, 0.1f), 3.0f, db));
+        l.add (std::make_unique<AudioParameterFloat> (ParameterID { "rRange", 1 }, "Suppressor Max GR", NormalisableRange<float> (1.0f, 24.0f, 0.1f), 9.0f, db));
+        l.add (std::make_unique<AudioParameterFloat> (ParameterID { "rLo", 1 },    "Suppressor Low", logRange (40.0f, 16000.0f), 150.0f, hz));
+        l.add (std::make_unique<AudioParameterFloat> (ParameterID { "rHi", 1 },    "Suppressor High", logRange (200.0f, 20000.0f), 18000.0f, hz));
+        l.add (std::make_unique<AudioParameterFloat> (ParameterID { "rAtk", 1 },   "Suppressor Attack", logRange (0.5f, 50.0f), 3.0f, ms));
+        l.add (std::make_unique<AudioParameterFloat> (ParameterID { "rRel", 1 },   "Suppressor Release", logRange (10.0f, 500.0f), 80.0f, ms));
+    }
     return l;
 }
 
@@ -108,6 +125,11 @@ void CleanupProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     dynMeasure.prepare (sr);
     gateMeasure.prepare (sr);
     levelMatch.prepare (sr);
+    reso.prepare (sr);
+    resoMeasure.prepare (sr);
+    resoMeasure.setBand (800.0f, 8000.0f);
+    for (auto& d : refDelay) d.prepare (cl::kDynamicEdition ? jpk::ResonanceSuppressor::latencySamples() : 0);
+    if (cl::kDynamicEdition) setLatencySamples (jpk::ResonanceSuppressor::latencySamples());
     if (uiState.hasProperty ("sampleFile")) loadSampleLater = true;
     activity.assign ((size_t) samplesPerBlock, 0.0f);
     for (auto* b : { &cleanBuf, &dirtyBuf, &noiseBuf, &noiseOutBuf, &cleanOutBuf })
@@ -122,7 +144,7 @@ void CleanupProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 cl::ChainParams CleanupProcessor::readChainParams() const
 {
     cl::ChainParams p;
-    auto v = [this] (const juce::String& id) { return apvts.getRawParameterValue (id)->load(); };
+    auto v = [this] (const juce::String& id) { auto* a = apvts.getRawParameterValue (id); return a != nullptr ? a->load() : 0.0f; };   // static edition: no dyn/gate/suppressor parameters
     p.hpfOn = v (pid::hpfOn) > 0.5f && allowHpf.load(); p.hpfFreq = v (pid::hpfFreq); p.hpfSlope = (int) v (pid::hpfSlope);
     p.lpfOn = v (pid::lpfOn) > 0.5f && allowLpf.load(); p.lpfFreq = v (pid::lpfFreq); p.lpfSlope = (int) v (pid::lpfSlope);
     if (lockSlope.load() >= 0) p.hpfSlope = lockSlope.load();
@@ -147,6 +169,9 @@ cl::ChainParams CleanupProcessor::readChainParams() const
     auto& g = p.gate;
     g.on = v ("gOn") > 0.5f && allowGate.load();
     g.thrDb = v ("gThr"); g.rangeDb = v ("gRange"); g.ratio = v ("gRatio"); g.atkMs = v ("gAtk"); g.holdMs = v ("gHold"); g.relMs = v ("gRel");
+    auto& rs = p.reso;
+    rs.on = v ("rOn") > 0.5f && allowReso.load();
+    rs.depth = v ("rDepth"); rs.thrDb = v ("rThr"); rs.rangeDb = v ("rRange"); rs.loHz = v ("rLo"); rs.hiHz = v ("rHi"); rs.atkMs = v ("rAtk"); rs.relMs = v ("rRel");
     return p;
 }
 
@@ -235,6 +260,20 @@ void CleanupProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
         chainClean.process (cv, params);
     }
 
+    // 3b) Dynamic edition: resonance suppressor (constant latency N, also when off) and the reference signals delayed to match
+    if (cl::kDynamicEdition)
+    {
+        reso.process (buffer, nCh, n, params.reso);
+        juce::AudioBuffer<float>* refs[5] { &cleanBuf, &dirtyBuf, &noiseBuf, &noiseOutBuf, &cleanOutBuf };
+        for (int s = 0; s < 5; ++s)
+            for (int c = 0; c < 2; ++c)
+            {
+                if (c >= nCh) { refs[s]->clear (c, 0, n); continue; }
+                refDelay[(size_t) (s * 2 + c)].process (refs[s]->getWritePointer (c), n);
+            }
+        refDelay[10].process (activity.data(), n);
+    }
+
     // 4) Analysis (pre output gain)
     const juce::AudioBuffer<float>* srcs[cl::kNumSig] { &cleanBuf, &dirtyBuf, &buffer, &noiseBuf, &noiseOutBuf, &cleanOutBuf };
     const float k = 1.0f / (float) nCh;
@@ -250,6 +289,7 @@ void CleanupProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
     analyzer.push (ptrs, n);
     dynMeasure.process (mono[cl::kClean].data(), mono[cl::kProc].data(), activity.data(), n);
     gateMeasure.process (mono[cl::kClean].data(), mono[cl::kDirty].data(), mono[cl::kProc].data(), n);
+    if (cl::kDynamicEdition) resoMeasure.process (mono[cl::kClean].data(), mono[cl::kDirty].data(), mono[cl::kProc].data(), n);
     {
         const juce::AudioBuffer<float>* mb[3] { &cleanBuf, &dirtyBuf, &buffer };
         meters.process (mb, nCh, n, vuRefDb());
@@ -328,7 +368,7 @@ void CleanupProcessor::timerCallback()
     pollAnalysis();
 }
 
-static juce::String passedKey() { return "CleanupLab.passed"; }
+static juce::String passedKey() { return cl::kDynamicEdition ? "DynamicCleanupLab.passed" : "CleanupLab.passed"; }
 
 bool CleanupProcessor::isPassed (int idx) const
 {
@@ -360,7 +400,7 @@ bool CleanupProcessor::loadSample (const juce::File& f)
 
 void CleanupProcessor::pollAnalysis()
 {
-    if (analyzerResetPending.exchange (false)) { analyzer.reset(); meters.requestIntegratedReset(); dynMeasure.requestReset(); gateMeasure.requestReset(); }
+    if (analyzerResetPending.exchange (false)) { analyzer.reset(); meters.requestIntegratedReset(); dynMeasure.requestReset(); gateMeasure.requestReset(); resoMeasure.requestReset(); }
     analyzer.pull();
     const auto& m = mission();
     const auto lim = limits();
@@ -370,13 +410,24 @@ void CleanupProcessor::pollAnalysis()
         gateRecentMax = std::max (g, gateRecentMax * 0.97f);
         gateRecentMin = std::min (g, gateRecentMin + 0.5f);   // rises back slowly when the gate never fully opens
     }
+    resoRecent = std::max (reso.maxGr(), resoRecent * 0.97f);
     MissionResult r;
     r.match = analyzer.computeScore (challenge);
     r.noise = analyzer.computeNoise();
     r.analysedSeconds = (float) analyzer.gatedTime();
     r.dyn = dynMeasure.read();
     r.gate = gateMeasure.read();
-    if (m.goal == cl::Goal::GateMatch)
+    r.reso = resoMeasure.read();
+    if (m.goal == cl::Goal::ResoMatch)
+    {
+        const auto& q = r.reso;
+        r.valid = q.valid;
+        // same shape as ReduceNoise: untouched = 0, the limit reached = 100, over-cut beyond its limit costs points
+        r.score = 100.0f * juce::jlimit (0.0f, 1.0f, (100.0f - q.remainPct) / std::max (1.0f, 100.0f - lim.target))
+                  * std::exp (-std::max (0.0f, q.overcutDb - lim.maxDamage) / 0.6f);
+        r.pass = r.valid && q.remainPct <= lim.target && q.overcutDb <= lim.maxDamage;
+    }
+    else if (m.goal == cl::Goal::GateMatch)
     {
         const auto& g = r.gate;
         r.valid = g.valid;
@@ -424,7 +475,7 @@ void CleanupProcessor::setParam (const juce::String& id, float plain)
 void CleanupProcessor::publishTools()
 {
     const auto t = getTools();
-    allowHpf = t.hpf; allowLpf = t.lpf; allowBands = t.nBands; allowDyn = t.nDyn; lockDynType = t.lockedDynType; allowGate = t.gate;
+    allowHpf = t.hpf; allowLpf = t.lpf; allowBands = t.nBands; allowDyn = t.nDyn; lockDynType = t.lockedDynType; allowGate = t.gate; allowReso = t.reso;
     const auto& it = challenge.items[0];
     demoStem = (it.type == cl::DirtType::Bleed) ? it.category : -1;
     lockSlope = t.lockedSlope; lockQ = t.lockedQ;
@@ -447,6 +498,7 @@ void CleanupProcessor::applyMission (int idx, uint32_t seed, int choice)
     for (const auto& it : challenge.items) if (it.type == cl::DirtType::DynPeak) dynMeasure.setBand (it.freq, it.q);
     dynMeasure.requestReset();
     gateMeasure.requestReset();
+    resoMeasure.requestReset();
     publishTools();
 }
 
@@ -482,6 +534,10 @@ void CleanupProcessor::prepareTools()
     // gate starts open (threshold at the bottom) so the user closes it from there
     setParam ("gOn", t.gate ? 1.0f : 0.0f); setParam ("gThr", -80.0f); setParam ("gRange", 40.0f); setParam ("gRatio", 20.0f);
     setParam ("gAtk", 1.0f); setParam ("gHold", 20.0f); setParam ("gRel", 100.0f);
+    // suppressor starts switched on with Depth 0 (nothing cut): the user raises it
+    setParam ("rOn", t.reso ? 1.0f : 0.0f); setParam ("rDepth", 0.0f); setParam ("rThr", 3.0f); setParam ("rRange", 9.0f);
+    setParam ("rLo", 150.0f); setParam ("rHi", 18000.0f); setParam ("rAtk", 3.0f); setParam ("rRel", 80.0f);
+    resoMeasure.requestReset();
     dynMeasure.requestReset();
     gateMeasure.requestReset();
     analyzer.reset();
@@ -516,6 +572,10 @@ void CleanupProcessor::chooseMethod (int choice)
             setParam (dynId (k, "Freq"), d.freq); setParam (dynId (k, "Q"), d.q); setParam (dynId (k, "Thr"), d.thrDb);
             setParam (dynId (k, "Ratio"), d.ratio); setParam (dynId (k, "Range"), d.rangeDb); setParam (dynId (k, "Atk"), d.atkMs); setParam (dynId (k, "Rel"), d.relMs);
         }
+        const auto& q = p.reso;
+        setParam ("rOn", q.on ? 1.0f : 0.0f); setParam ("rDepth", q.depth); setParam ("rThr", q.thrDb); setParam ("rRange", q.rangeDb);
+        setParam ("rLo", q.loHz); setParam ("rHi", q.hiHz); setParam ("rAtk", q.atkMs); setParam ("rRel", q.relMs);
+        resoMeasure.requestReset();
         dynMeasure.requestReset();
         analyzer.reset();
         return;
@@ -531,6 +591,7 @@ void CleanupProcessor::saveSlot()
     s.params = readChainParams();
     s.noise = result.noise;
     s.dyn = result.dyn;
+    s.reso = result.reso;
 }
 
 //==============================================================================
