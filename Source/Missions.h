@@ -8,8 +8,8 @@
 namespace cl
 {
 enum class Goal { MatchClean, ReduceNoise };
-enum class MethodQ { None, RumbleSlope, HumMethod, PeakWidth, MultiAnswer };
-enum class DirtKind { Rumble, HfNoise, Mud, Harsh, Hum, ShapedPeak, Free0, Free1 };
+enum class MethodQ { None, RumbleSlope, HumMethod, PeakWidth, MultiAnswer, MeterQuizLow, MeterQuizHigh };
+enum class DirtKind { SubRumble, Rumble, HfNoise, Mud, Harsh, Hum, ShapedPeak, Free0, Free1 };
 
 enum ToolBits { kToolHpf = 1, kToolLpf = 2 };
 
@@ -32,6 +32,18 @@ struct Mission
 inline const std::vector<Mission>& missions()
 {
     static const std::vector<Mission> m {
+        { "0-1", "メーターで低域ノイズを見つける", "Find low noise with the meters",
+          "耳ではほぼ聞こえない低域ノイズを、メーターの差で見つける → ローカットで 10dB 以上減らす（変化 1.0dB 以内）",
+          "Spot a nearly inaudible low noise from the meter readings, then cut it 10 dB or more (change within 1.0 dB)",
+          "右のメーターで Clean と Dirty の差（Δ）を見比べます。Peak・RMS・VU・LUFS・<40Hz のどれが大きく動いた？",
+          "Compare Clean and Dirty (Δ) on the meters. Which of Peak, RMS, VU, LUFS and <40 Hz moved the most?",
+          kToolHpf, 0, Goal::ReduceNoise, 10.0f, 1.0f, 0.0f, DirtKind::SubRumble, MethodQ::MeterQuizLow },
+        { "0-2", "メーターで高域ノイズを見つける", "Find HF noise with the meters",
+          "高域ノイズでメーターの反応の違いを確かめる → ハイカットで 6dB 以上減らす（変化 1.0dB 以内）",
+          "See how the meters react to HF noise, then cut it 6 dB or more (change within 1.0 dB)",
+          "今度は高域。RMS と LUFS、上がり方が大きいのはどっち？ >14kHz のメーターも見て。",
+          "Now the highs. Which rises more, RMS or LUFS? Check the >14 kHz meter too.",
+          kToolLpf, 0, Goal::ReduceNoise, 6.0f, 1.0f, 0.0f, DirtKind::HfNoise, MethodQ::MeterQuizHigh },
         { "1-1", "ランブル × ローカット", "Rumble × Low Cut",
           "低域のゴロゴロを 10dB 以上減らす（本体の変化 1.0dB 以内）", "Reduce the rumble by 10 dB or more (programme change within 1.0 dB)",
           "Dirty と Clean を聴き比べ、ゴロゴロの上端を探します。H の四角を左右にドラッグ。上げすぎると本体の低音が減ります。",
@@ -109,6 +121,7 @@ inline DirtSpec makeMissionDirt (int missionIdx, uint32_t seed)
     auto& it = s.items[0];
     switch (m.dirt)
     {
+        case DirtKind::SubRumble: it.type = DirtType::Rumble; it.freq = logUni (18.0f, 24.0f); it.gainDb = -6.0f + r.nextFloat() * 3.0f; break;
         case DirtKind::Rumble:  it.type = DirtType::Rumble; it.freq = logUni (24.0f, 34.0f); it.gainDb = -12.0f + r.nextFloat() * 4.0f; break;
         case DirtKind::HfNoise: it.type = DirtType::Hiss;   it.freq = logUni (14000.0f, 17000.0f); it.gainDb = -16.0f + r.nextFloat() * 4.0f; break;
         case DirtKind::Mud:     it.type = DirtType::Peak; it.category = 0; it.freq = logUni (200.0f, 400.0f);   it.gainDb = 5.0f + r.nextFloat() * 3.0f; it.q = logUni (1.5f, 4.0f); break;
@@ -148,6 +161,12 @@ inline std::array<MethodOption, 3> methodOptions (MethodQ q)
         case MethodQ::PeakWidth:   return {{ { "広い Q（1.0）", "Wide Q (1.0)" },
                                              { "中くらいの Q（3.0）", "Medium Q (3.0)" },
                                              { "狭い Q（8.0）", "Narrow Q (8.0)" } }};
+        case MethodQ::MeterQuizLow:  return {{ { "LUFS が大きく上がり、<40Hz は変わらない", "LUFS rises a lot, <40 Hz unchanged" },
+                                               { "Peak・RMS・VU・<40Hz が上がり、LUFS はほとんど動かない", "Peak, RMS, VU and <40 Hz rise; LUFS barely moves" },
+                                               { ">14kHz だけが上がる", "Only >14 kHz rises" } }};
+        case MethodQ::MeterQuizHigh: return {{ { "RMS の方が LUFS より大きく上がる", "RMS rises more than LUFS" },
+                                               { "LUFS の方が RMS より大きく上がり、>14kHz がはっきり上がる", "LUFS rises more than RMS, and >14 kHz clearly rises" },
+                                               { "<40Hz だけが上がる", "Only <40 Hz rises" } }};
         case MethodQ::MultiAnswer: return {{ { "案A ローカット", "A: Low cut" },
                                              { "案B ベル1つ", "B: One bell" },
                                              { "案C ベル3つ", "C: Three bells" } }};
@@ -162,6 +181,7 @@ inline int correctMethod (const Mission& m, const DirtSpec& s)
         case MethodQ::RumbleSlope: return m.targetDb >= 15.0f ? 2 : 1;
         case MethodQ::HumMethod:   return 0;
         case MethodQ::PeakWidth:   { const float q = s.items[0].q; return q < 2.0f ? 0 : (q < 5.0f ? 1 : 2); }
+        case MethodQ::MeterQuizLow: case MethodQ::MeterQuizHigh: return 1;
         case MethodQ::MultiAnswer: case MethodQ::None: default: return -1;
     }
 }
@@ -182,6 +202,12 @@ inline MethodOption methodExplanation (const Mission& m, const DirtSpec& s)
         case MethodQ::PeakWidth:
             return { "Q は山の幅に合わせます。広い山を狭い Q で取ると裾が残り、狭い共鳴を広い Q で取ると周りの音まで削れます。",
                      "Match Q to the width of the bump. A narrow Q leaves the skirts of a wide bump; a wide Q on a narrow resonance cuts its neighbours too." };
+        case MethodQ::MeterQuizLow:
+            return { "LUFS は K 特性で約 38Hz 以下を強く減衰させるので、超低域ノイズにはほとんど反応しません。Peak・RMS・VU は重み付けがなく、物理的なエネルギーをそのまま数えます。Peak も数 dB 上がる＝聞こえない低域がヘッドルームを食っています。アナログ卓で VU だけを見ていると、聞こえない低域で針が振れて「音が大きい」と勘違いしやすいので注意。",
+                     "LUFS (K-weighting) strongly attenuates below about 38 Hz, so it hardly reacts to sub-bass noise. Peak, RMS and VU are unweighted and count the physical energy. On an analog console watching only the VU, inaudible lows swing the needle and fool you into thinking the track is loud." };
+        case MethodQ::MeterQuizHigh:
+            return { "K 特性は約 2kHz から上を +4dB 持ち上げるので、高域ノイズは RMS より LUFS の方が大きく動きます。耳の感度に近い LUFS は高域に敏感、RMS は全帯域を平等に数える、という違いです。",
+                     "K-weighting lifts everything above about 2 kHz by 4 dB, so HF noise moves LUFS more than RMS. LUFS follows the ear's sensitivity to the highs; RMS counts every band equally." };
         case MethodQ::MultiAnswer: case MethodQ::None: default: return { "", "" };
     }
 }

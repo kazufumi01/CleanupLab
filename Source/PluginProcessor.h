@@ -3,6 +3,7 @@
 #include "CleanDSP.h"
 #include "Analyzer.h"
 #include "Missions.h"
+#include "Meters.h"
 #include "StemSynth.h"
 
 namespace pid
@@ -18,6 +19,7 @@ static const char* lpfOn    = "lpfOn";
 static const char* lpfFreq  = "lpfFreq";
 static const char* lpfSlope = "lpfSlope";
 static const char* outGain  = "outGain";
+static const char* vuRef    = "vuRef";     // 0VU = 0:-18, 1:-14, 2:-20 dBFS (sine)
 }
 
 inline juce::String bandId (int b, const char* what) { return "b" + juce::String (b + 1) + what; } // b1On, b1Freq, b1Gain, b1Q
@@ -80,6 +82,8 @@ public:
     const cl::DirtSpec& getChallenge() const { return challenge; }
     cl::ChainParams readChainParams() const;   // parameters with the mission's tool limits applied
     const cl::Analyzer& getAnalyzer() const { return analyzer; }
+    cl::MeterBank& getMeters() { return meters; }
+    double vuRefDb() const { static const double v[3] { -18.0, -14.0, -20.0 }; return v[juce::jlimit (0, 2, (int) apvts.getRawParameterValue (pid::vuRef)->load())]; }
     double getSampleRateSafe() const { return sr; }
 
     bool isJapanese() const { return (bool) uiState.getProperty ("ja", true); }
@@ -104,6 +108,7 @@ private:
     cl::DirtEngine dirt;
     cl::CleanChain chain, chainNoise, chainClean;
     cl::Analyzer analyzer;
+    cl::MeterBank meters;
     MissionResult result;
     StemSynth demo;
 

@@ -41,89 +41,89 @@ Hiss: LPF 17000 slope1             valid=1 t=7.9s before= 59.3 score= 87.4 resid
 Hiss: LPF 17000 slope2             valid=1 t=7.9s before= 59.3 score= 79.6 residual= 0.9dB over= 0.0dB
 
 == rumble missions (seeds 1..3, edge printed) ==
- rumble edge 28.2 Hz level -11.4 dB
-  HPF 12 dB/oct @ 17 Hz (x0.60)            reduction=  1.1 dB  damage=0.12 dB @   39Hz  boost=0.00
-  HPF 12 dB/oct @ 23 Hz (x0.80)            reduction=  2.7 dB  damage=0.34 dB @   39Hz  boost=0.00
-  HPF 12 dB/oct @ 28 Hz (x1.00)            reduction=  4.7 dB  damage=0.76 dB @   39Hz  boost=0.00
-  HPF 12 dB/oct @ 35 Hz (x1.25)            reduction=  7.3 dB  damage=1.65 dB @   39Hz  boost=0.00
-  HPF 12 dB/oct @ 45 Hz (x1.60)            reduction= 10.9 dB  damage=3.46 dB @   39Hz  boost=0.00
-  HPF 24 dB/oct @ 17 Hz (x0.60)            reduction=  0.6 dB  damage=0.02 dB @   39Hz  boost=0.03
-  HPF 24 dB/oct @ 23 Hz (x0.80)            reduction=  2.5 dB  damage=0.05 dB @   39Hz  boost=0.04
-  HPF 24 dB/oct @ 28 Hz (x1.00)            reduction=  6.1 dB  damage=0.19 dB @   39Hz  boost=0.04
-  HPF 24 dB/oct @ 35 Hz (x1.25)            reduction= 11.6 dB  damage=0.87 dB @   39Hz  boost=0.01
-  HPF 24 dB/oct @ 45 Hz (x1.60)            reduction= 19.2 dB  damage=3.89 dB @   39Hz  boost=0.00
-  HPF 48 dB/oct @ 17 Hz (x0.60)            reduction=  0.4 dB  damage=0.03 dB @   39Hz  boost=0.05
-  HPF 48 dB/oct @ 23 Hz (x0.80)            reduction=  2.4 dB  damage=0.04 dB @   39Hz  boost=0.07
-  HPF 48 dB/oct @ 28 Hz (x1.00)            reduction=  7.7 dB  damage=0.06 dB @   39Hz  boost=0.09
-  HPF 48 dB/oct @ 35 Hz (x1.25)            reduction= 16.8 dB  damage=0.26 dB @   39Hz  boost=0.12
-  HPF 48 dB/oct @ 45 Hz (x1.60)            reduction= 30.1 dB  damage=4.69 dB @   39Hz  boost=0.12
-  Bell 20 Hz -6 dB Q0.7                    reduction=  5.4 dB  damage=2.48 dB @   39Hz  boost=0.00
-  Bell 20 Hz -6 dB Q1.5                    reduction=  4.2 dB  damage=0.84 dB @   39Hz  boost=0.00
-  Bell 20 Hz -12 dB Q0.7                   reduction= 10.5 dB  damage=5.05 dB @   39Hz  boost=0.00
-  Bell 20 Hz -12 dB Q1.5                   reduction=  8.0 dB  damage=1.90 dB @   39Hz  boost=0.00
-  Bell 20 Hz -18 dB Q0.7                   reduction= 15.2 dB  damage=7.75 dB @   39Hz  boost=0.00
-  Bell 20 Hz -18 dB Q1.5                   reduction= 11.4 dB  damage=3.35 dB @   39Hz  boost=0.00
-  3 bells -15 dB Q1.4                      reduction= 25.8 dB  damage=8.88 dB @   39Hz  boost=0.00
- rumble edge 32.9 Hz level -9.4 dB
-  HPF 12 dB/oct @ 20 Hz (x0.60)            reduction=  1.5 dB  damage=0.18 dB @   39Hz  boost=0.00
-  HPF 12 dB/oct @ 26 Hz (x0.80)            reduction=  3.2 dB  damage=0.53 dB @   39Hz  boost=0.00
-  HPF 12 dB/oct @ 33 Hz (x1.00)            reduction=  5.3 dB  damage=1.20 dB @   39Hz  boost=0.00
-  HPF 12 dB/oct @ 41 Hz (x1.25)            reduction=  8.0 dB  damage=2.48 dB @   39Hz  boost=0.00
-  HPF 12 dB/oct @ 53 Hz (x1.60)            reduction= 11.6 dB  damage=4.86 dB @   39Hz  boost=0.00
-  HPF 24 dB/oct @ 20 Hz (x0.60)            reduction=  1.0 dB  damage=0.01 dB @   39Hz  boost=0.04
-  HPF 24 dB/oct @ 26 Hz (x0.80)            reduction=  3.3 dB  damage=0.08 dB @   39Hz  boost=0.03
-  HPF 24 dB/oct @ 33 Hz (x1.00)            reduction=  7.0 dB  damage=0.43 dB @   39Hz  boost=0.03
-  HPF 24 dB/oct @ 41 Hz (x1.25)            reduction= 12.5 dB  damage=2.03 dB @   39Hz  boost=0.00
-  HPF 24 dB/oct @ 53 Hz (x1.60)            reduction= 20.1 dB  damage=7.16 dB @   39Hz  boost=0.00
-  HPF 48 dB/oct @ 20 Hz (x0.60)            reduction=  0.7 dB  damage=0.01 dB @   39Hz  boost=0.08
-  HPF 48 dB/oct @ 26 Hz (x0.80)            reduction=  3.5 dB  damage=0.02 dB @   39Hz  boost=0.11
-  HPF 48 dB/oct @ 33 Hz (x1.00)            reduction=  8.4 dB  damage=0.07 dB @   39Hz  boost=0.13
-  HPF 48 dB/oct @ 41 Hz (x1.25)            reduction= 17.7 dB  damage=1.37 dB @   39Hz  boost=0.13
-  HPF 48 dB/oct @ 53 Hz (x1.60)            reduction= 31.2 dB  damage=12.53 dB @   39Hz  boost=0.00
-  Bell 23 Hz -6 dB Q0.7                    reduction=  5.4 dB  damage=3.09 dB @   39Hz  boost=0.00
-  Bell 23 Hz -6 dB Q1.5                    reduction=  4.4 dB  damage=1.18 dB @   39Hz  boost=0.00
-  Bell 23 Hz -12 dB Q0.7                   reduction= 10.7 dB  damage=6.16 dB @   39Hz  boost=0.00
-  Bell 23 Hz -12 dB Q1.5                   reduction=  8.3 dB  damage=2.60 dB @   39Hz  boost=0.00
-  Bell 23 Hz -18 dB Q0.7                   reduction= 15.5 dB  damage=9.21 dB @   39Hz  boost=0.00
-  Bell 23 Hz -18 dB Q1.5                   reduction= 11.9 dB  damage=4.42 dB @   39Hz  boost=0.00
-  3 bells -15 dB Q1.4                      reduction= 24.7 dB  damage=10.85 dB @   39Hz  boost=0.00
- rumble edge 27.1 Hz level -11.5 dB
-  HPF 12 dB/oct @ 16 Hz (x0.60)            reduction=  1.1 dB  damage=0.12 dB @   39Hz  boost=0.00
-  HPF 12 dB/oct @ 22 Hz (x0.80)            reduction=  2.5 dB  damage=0.32 dB @   39Hz  boost=0.00
-  HPF 12 dB/oct @ 27 Hz (x1.00)            reduction=  4.5 dB  damage=0.71 dB @   39Hz  boost=0.00
-  HPF 12 dB/oct @ 34 Hz (x1.25)            reduction=  7.1 dB  damage=1.50 dB @   39Hz  boost=0.00
-  HPF 12 dB/oct @ 43 Hz (x1.60)            reduction= 10.7 dB  damage=3.17 dB @   39Hz  boost=0.00
-  HPF 24 dB/oct @ 16 Hz (x0.60)            reduction=  0.5 dB  damage=0.06 dB @   39Hz  boost=0.00
-  HPF 24 dB/oct @ 22 Hz (x0.80)            reduction=  2.3 dB  damage=0.10 dB @   39Hz  boost=0.00
-  HPF 24 dB/oct @ 27 Hz (x1.00)            reduction=  5.8 dB  damage=0.23 dB @   39Hz  boost=0.00
-  HPF 24 dB/oct @ 34 Hz (x1.25)            reduction= 11.3 dB  damage=0.79 dB @   39Hz  boost=0.00
-  HPF 24 dB/oct @ 43 Hz (x1.60)            reduction= 18.9 dB  damage=3.34 dB @   39Hz  boost=0.00
-  HPF 48 dB/oct @ 16 Hz (x0.60)            reduction=  0.4 dB  damage=0.11 dB @   39Hz  boost=0.00
-  HPF 48 dB/oct @ 22 Hz (x0.80)            reduction=  2.0 dB  damage=0.15 dB @   39Hz  boost=0.00
-  HPF 48 dB/oct @ 27 Hz (x1.00)            reduction=  7.3 dB  damage=0.21 dB @   39Hz  boost=0.00
-  HPF 48 dB/oct @ 34 Hz (x1.25)            reduction= 16.5 dB  damage=0.45 dB @   39Hz  boost=0.01
-  HPF 48 dB/oct @ 43 Hz (x1.60)            reduction= 29.8 dB  damage=3.59 dB @   39Hz  boost=0.01
-  Bell 19 Hz -6 dB Q0.7                    reduction=  5.3 dB  damage=2.32 dB @   39Hz  boost=0.00
-  Bell 19 Hz -6 dB Q1.5                    reduction=  4.0 dB  damage=0.77 dB @   39Hz  boost=0.00
-  Bell 19 Hz -12 dB Q0.7                   reduction= 10.4 dB  damage=4.76 dB @   39Hz  boost=0.00
-  Bell 19 Hz -12 dB Q1.5                   reduction=  7.7 dB  damage=1.74 dB @   39Hz  boost=0.00
-  Bell 19 Hz -18 dB Q0.7                   reduction= 15.0 dB  damage=7.37 dB @   39Hz  boost=0.00
-  Bell 19 Hz -18 dB Q1.5                   reduction= 11.1 dB  damage=3.11 dB @   39Hz  boost=0.00
-  3 bells -15 dB Q1.4                      reduction= 26.2 dB  damage=8.46 dB @   39Hz  boost=0.00
+ rumble edge 3048.8 Hz level 5.5 dB
+  HPF 12 dB/oct @ 1829 Hz (x0.60)          reduction=  0.0 dB  damage=0.00 dB @    0Hz  boost=0.00
+  HPF 12 dB/oct @ 2439 Hz (x0.80)          reduction=  0.0 dB  damage=0.00 dB @    0Hz  boost=0.00
+  HPF 12 dB/oct @ 3049 Hz (x1.00)          reduction=  0.0 dB  damage=0.00 dB @    0Hz  boost=0.00
+  HPF 12 dB/oct @ 3811 Hz (x1.25)          reduction=  0.0 dB  damage=0.00 dB @    0Hz  boost=0.00
+  HPF 12 dB/oct @ 4878 Hz (x1.60)          reduction=  0.0 dB  damage=0.00 dB @    0Hz  boost=0.00
+  HPF 24 dB/oct @ 1829 Hz (x0.60)          reduction=  0.0 dB  damage=0.00 dB @    0Hz  boost=0.00
+  HPF 24 dB/oct @ 2439 Hz (x0.80)          reduction=  0.0 dB  damage=0.00 dB @    0Hz  boost=0.00
+  HPF 24 dB/oct @ 3049 Hz (x1.00)          reduction=  0.0 dB  damage=0.00 dB @    0Hz  boost=0.00
+  HPF 24 dB/oct @ 3811 Hz (x1.25)          reduction=  0.0 dB  damage=0.00 dB @    0Hz  boost=0.00
+  HPF 24 dB/oct @ 4878 Hz (x1.60)          reduction=  0.0 dB  damage=0.00 dB @    0Hz  boost=0.00
+  HPF 48 dB/oct @ 1829 Hz (x0.60)          reduction=  0.0 dB  damage=0.00 dB @    0Hz  boost=0.00
+  HPF 48 dB/oct @ 2439 Hz (x0.80)          reduction=  0.0 dB  damage=0.00 dB @    0Hz  boost=0.00
+  HPF 48 dB/oct @ 3049 Hz (x1.00)          reduction=  0.0 dB  damage=0.00 dB @    0Hz  boost=0.00
+  HPF 48 dB/oct @ 3811 Hz (x1.25)          reduction=  0.0 dB  damage=0.00 dB @    0Hz  boost=0.00
+  HPF 48 dB/oct @ 4878 Hz (x1.60)          reduction=  0.0 dB  damage=0.00 dB @    0Hz  boost=0.00
+  Bell 2134 Hz -6 dB Q0.7                  reduction=  0.0 dB  damage=0.00 dB @    0Hz  boost=0.00
+  Bell 2134 Hz -6 dB Q1.5                  reduction=  0.0 dB  damage=0.00 dB @    0Hz  boost=0.00
+  Bell 2134 Hz -12 dB Q0.7                 reduction=  0.0 dB  damage=0.00 dB @    0Hz  boost=0.00
+  Bell 2134 Hz -12 dB Q1.5                 reduction=  0.0 dB  damage=0.00 dB @    0Hz  boost=0.00
+  Bell 2134 Hz -18 dB Q0.7                 reduction=  0.0 dB  damage=0.00 dB @    0Hz  boost=0.00
+  Bell 2134 Hz -18 dB Q1.5                 reduction=  0.0 dB  damage=0.00 dB @    0Hz  boost=0.00
+  3 bells -15 dB Q1.4                      reduction=  0.0 dB  damage=0.00 dB @    0Hz  boost=0.00
+ rumble edge 4579.6 Hz level 6.9 dB
+  HPF 12 dB/oct @ 2748 Hz (x0.60)          reduction=  0.0 dB  damage=0.00 dB @    0Hz  boost=0.00
+  HPF 12 dB/oct @ 3664 Hz (x0.80)          reduction=  0.0 dB  damage=0.00 dB @    0Hz  boost=0.00
+  HPF 12 dB/oct @ 4580 Hz (x1.00)          reduction=  0.0 dB  damage=0.00 dB @    0Hz  boost=0.00
+  HPF 12 dB/oct @ 5724 Hz (x1.25)          reduction=  0.0 dB  damage=0.00 dB @    0Hz  boost=0.00
+  HPF 12 dB/oct @ 7327 Hz (x1.60)          reduction=  0.0 dB  damage=0.00 dB @    0Hz  boost=0.00
+  HPF 24 dB/oct @ 2748 Hz (x0.60)          reduction=  0.0 dB  damage=0.00 dB @    0Hz  boost=0.00
+  HPF 24 dB/oct @ 3664 Hz (x0.80)          reduction=  0.0 dB  damage=0.00 dB @    0Hz  boost=0.00
+  HPF 24 dB/oct @ 4580 Hz (x1.00)          reduction=  0.0 dB  damage=0.00 dB @    0Hz  boost=0.00
+  HPF 24 dB/oct @ 5724 Hz (x1.25)          reduction=  0.0 dB  damage=0.00 dB @    0Hz  boost=0.00
+  HPF 24 dB/oct @ 7327 Hz (x1.60)          reduction=  0.0 dB  damage=0.00 dB @    0Hz  boost=0.00
+  HPF 48 dB/oct @ 2748 Hz (x0.60)          reduction=  0.0 dB  damage=0.00 dB @    0Hz  boost=0.00
+  HPF 48 dB/oct @ 3664 Hz (x0.80)          reduction=  0.0 dB  damage=0.00 dB @    0Hz  boost=0.00
+  HPF 48 dB/oct @ 4580 Hz (x1.00)          reduction=  0.0 dB  damage=0.00 dB @    0Hz  boost=0.00
+  HPF 48 dB/oct @ 5724 Hz (x1.25)          reduction=  0.0 dB  damage=0.00 dB @    0Hz  boost=0.00
+  HPF 48 dB/oct @ 7327 Hz (x1.60)          reduction=  0.0 dB  damage=0.00 dB @    0Hz  boost=0.00
+  Bell 3206 Hz -6 dB Q0.7                  reduction=  0.0 dB  damage=0.00 dB @    0Hz  boost=0.00
+  Bell 3206 Hz -6 dB Q1.5                  reduction=  0.0 dB  damage=0.00 dB @    0Hz  boost=0.00
+  Bell 3206 Hz -12 dB Q0.7                 reduction=  0.0 dB  damage=0.00 dB @    0Hz  boost=0.00
+  Bell 3206 Hz -12 dB Q1.5                 reduction=  0.0 dB  damage=0.00 dB @    0Hz  boost=0.00
+  Bell 3206 Hz -18 dB Q0.7                 reduction=  0.0 dB  damage=0.00 dB @    0Hz  boost=0.00
+  Bell 3206 Hz -18 dB Q1.5                 reduction=  0.0 dB  damage=0.00 dB @    0Hz  boost=0.00
+  3 bells -15 dB Q1.4                      reduction=  0.0 dB  damage=0.00 dB @    0Hz  boost=0.00
+ rumble edge 2751.6 Hz level 5.4 dB
+  HPF 12 dB/oct @ 1651 Hz (x0.60)          reduction=  0.0 dB  damage=0.00 dB @    0Hz  boost=0.00
+  HPF 12 dB/oct @ 2201 Hz (x0.80)          reduction=  0.0 dB  damage=0.00 dB @    0Hz  boost=0.00
+  HPF 12 dB/oct @ 2752 Hz (x1.00)          reduction=  0.0 dB  damage=0.00 dB @    0Hz  boost=0.00
+  HPF 12 dB/oct @ 3440 Hz (x1.25)          reduction=  0.0 dB  damage=0.00 dB @    0Hz  boost=0.00
+  HPF 12 dB/oct @ 4403 Hz (x1.60)          reduction=  0.0 dB  damage=0.00 dB @    0Hz  boost=0.00
+  HPF 24 dB/oct @ 1651 Hz (x0.60)          reduction=  0.0 dB  damage=0.00 dB @    0Hz  boost=0.00
+  HPF 24 dB/oct @ 2201 Hz (x0.80)          reduction=  0.0 dB  damage=0.00 dB @    0Hz  boost=0.00
+  HPF 24 dB/oct @ 2752 Hz (x1.00)          reduction=  0.0 dB  damage=0.00 dB @    0Hz  boost=0.00
+  HPF 24 dB/oct @ 3440 Hz (x1.25)          reduction=  0.0 dB  damage=0.00 dB @    0Hz  boost=0.00
+  HPF 24 dB/oct @ 4403 Hz (x1.60)          reduction=  0.0 dB  damage=0.00 dB @    0Hz  boost=0.00
+  HPF 48 dB/oct @ 1651 Hz (x0.60)          reduction=  0.0 dB  damage=0.00 dB @    0Hz  boost=0.00
+  HPF 48 dB/oct @ 2201 Hz (x0.80)          reduction=  0.0 dB  damage=0.00 dB @    0Hz  boost=0.00
+  HPF 48 dB/oct @ 2752 Hz (x1.00)          reduction=  0.0 dB  damage=0.00 dB @    0Hz  boost=0.00
+  HPF 48 dB/oct @ 3440 Hz (x1.25)          reduction=  0.0 dB  damage=0.00 dB @    0Hz  boost=0.00
+  HPF 48 dB/oct @ 4403 Hz (x1.60)          reduction=  0.0 dB  damage=0.00 dB @    0Hz  boost=0.00
+  Bell 1926 Hz -6 dB Q0.7                  reduction=  0.0 dB  damage=0.00 dB @    0Hz  boost=0.00
+  Bell 1926 Hz -6 dB Q1.5                  reduction=  0.0 dB  damage=0.00 dB @    0Hz  boost=0.00
+  Bell 1926 Hz -12 dB Q0.7                 reduction=  0.0 dB  damage=0.00 dB @    0Hz  boost=0.00
+  Bell 1926 Hz -12 dB Q1.5                 reduction=  0.0 dB  damage=0.00 dB @    0Hz  boost=0.00
+  Bell 1926 Hz -18 dB Q0.7                 reduction=  0.0 dB  damage=0.00 dB @    0Hz  boost=0.00
+  Bell 1926 Hz -18 dB Q1.5                 reduction=  0.0 dB  damage=0.00 dB @    0Hz  boost=0.00
+  3 bells -15 dB Q1.4                      reduction=  0.0 dB  damage=0.00 dB @    0Hz  boost=0.00
 
 == hum missions ==
- hum 50 Hz x3 level -13.8 dB
-  notch per harmonic -20 dB Q90            reduction= 19.1 dB  damage=1.32 dB @   50Hz  boost=0.00
-  one notch (fundamental) -24 Q90          reduction=  2.7 dB  damage=1.59 dB @   50Hz  boost=0.00
-  low cut 48 @ 80                          reduction=  2.7 dB  damage=42.03 dB @   39Hz  boost=0.01
-  low cut 48 @ 150                         reduction=  9.2 dB  damage=85.67 dB @   39Hz  boost=0.01
-  low cut 48 @ 300                         reduction= 53.3 dB  damage=128.94 dB @   39Hz  boost=0.00
- hum 50 Hz x4 level -13.7 dB
-  notch per harmonic -20 dB Q90            reduction= 19.2 dB  damage=1.32 dB @   50Hz  boost=0.00
-  one notch (fundamental) -24 Q90          reduction=  2.1 dB  damage=1.59 dB @   50Hz  boost=0.00
-  low cut 48 @ 80                          reduction=  2.1 dB  damage=42.03 dB @   39Hz  boost=0.01
-  low cut 48 @ 150                         reduction=  5.8 dB  damage=85.67 dB @   39Hz  boost=0.01
-  low cut 48 @ 300                         reduction= 35.9 dB  damage=128.94 dB @   39Hz  boost=0.00
+ hum 28 Hz x1 level -11.4 dB
+  notch per harmonic -20 dB Q90            reduction=  0.4 dB  damage=0.01 dB @   39Hz  boost=0.00
+  one notch (fundamental) -24 Q90          reduction=  0.5 dB  damage=0.01 dB @   39Hz  boost=0.00
+  low cut 48 @ 80                          reduction= 57.0 dB  damage=42.03 dB @   39Hz  boost=0.01
+  low cut 48 @ 150                         reduction= 59.4 dB  damage=85.67 dB @   39Hz  boost=0.01
+  low cut 48 @ 300                         reduction= 59.8 dB  damage=128.94 dB @   39Hz  boost=0.00
+ hum 33 Hz x1 level -9.4 dB
+  notch per harmonic -20 dB Q90            reduction=  0.3 dB  damage=0.03 dB @   39Hz  boost=0.00
+  one notch (fundamental) -24 Q90          reduction=  0.4 dB  damage=0.04 dB @   39Hz  boost=0.00
+  low cut 48 @ 80                          reduction= 54.2 dB  damage=42.03 dB @   39Hz  boost=0.01
+  low cut 48 @ 150                         reduction= 59.6 dB  damage=85.67 dB @   39Hz  boost=0.01
+  low cut 48 @ 300                         reduction= 59.9 dB  damage=128.94 dB @   39Hz  boost=0.00
 
 == HF noise ==
  hf edge 14979 level -15.5
@@ -136,6 +136,20 @@ Hiss: LPF 17000 slope2             valid=1 t=7.9s before= 59.3 score= 79.6 resid
   LPF 48 @ 10485                           reduction= 15.1 dB  damage=15.56 dB @12699Hz  boost=0.00
   LPF 48 @ 12732                           reduction= 10.1 dB  damage=3.02 dB @12699Hz  boost=0.00
   LPF 48 @ 14979                           reduction=  6.1 dB  damage=0.12 dB @12699Hz  boost=0.00
+
+== meter deltas (Dirty - Clean) ==
+ 0-1 seed1 var0: Peak  +3.3 RMS  +0.8 VU  +0.8 LUFS-M  +0.0 LUFS-S  +0.0 LUFS-I  +0.0 <40  +6.3 >14k  +0.0
+ 0-1 seed1 var2: Peak  +2.1 RMS  +0.7 VU  +0.7 LUFS-M  +0.0 LUFS-S  +0.0 LUFS-I  +0.0 <40  +5.9 >14k  +0.0
+ 0-1 seed2 var0: Peak  +3.5 RMS  +1.1 VU  +1.1 LUFS-M  +0.0 LUFS-S  +0.0 LUFS-I  +0.0 <40  +7.3 >14k  +0.0
+ 0-1 seed2 var2: Peak  +2.3 RMS  +1.0 VU  +0.9 LUFS-M  +0.0 LUFS-S  +0.0 LUFS-I  +0.0 <40  +6.9 >14k  +0.0
+ 0-1 seed3 var0: Peak  +3.3 RMS  +0.8 VU  +0.8 LUFS-M  +0.0 LUFS-S  +0.0 LUFS-I  +0.0 <40  +6.2 >14k  +0.0
+ 0-1 seed3 var2: Peak  +2.1 RMS  +0.7 VU  +0.7 LUFS-M  +0.0 LUFS-S  +0.0 LUFS-I  +0.0 <40  +5.9 >14k  +0.0
+ 0-2 seed1 var0: Peak  +3.6 RMS  +0.1 VU  +0.2 LUFS-M  +0.5 LUFS-S  +0.3 LUFS-I  +0.3 <40  +0.0 >14k  +9.2
+ 0-2 seed1 var2: Peak  +2.5 RMS  +0.1 VU  +0.1 LUFS-M  +0.5 LUFS-S  +0.4 LUFS-I  +0.3 <40  +0.0 >14k  +9.8
+ 0-2 seed2 var0: Peak  +4.0 RMS  +0.2 VU  +0.2 LUFS-M  +0.7 LUFS-S  +0.5 LUFS-I  +0.4 <40  +0.0 >14k +11.0
+ 0-2 seed2 var2: Peak  +2.9 RMS  +0.2 VU  +0.2 LUFS-M  +0.7 LUFS-S  +0.6 LUFS-I  +0.5 <40  +0.0 >14k +11.6
+ 0-2 seed3 var0: Peak  +3.6 RMS  +0.1 VU  +0.2 LUFS-M  +0.4 LUFS-S  +0.3 LUFS-I  +0.3 <40  +0.0 >14k  +9.1
+ 0-2 seed3 var2: Peak  +2.5 RMS  +0.1 VU  +0.1 LUFS-M  +0.5 LUFS-S  +0.4 LUFS-I  +0.3 <40  +0.0 >14k  +9.7
 random st0 seed1234 items=1  untouched                          valid=1 t=7.9s before=  3.0 score=  3.0 residual=14.0dB over= 0.0dB
 random st1 seed1235 items=2  untouched                          valid=1 t=7.9s before= 23.5 score= 23.5 residual= 5.8dB over= 0.0dB
 random st0 seed1236 items=1  untouched                          valid=1 t=7.9s before=  7.0 score=  7.0 residual=10.6dB over= 0.0dB

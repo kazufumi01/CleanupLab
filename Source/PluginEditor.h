@@ -61,6 +61,25 @@ private:
     float specRef = -20.0f;
 };
 
+/** Meter bridge: analog VU needle for the monitored signal + table of Peak/RMS/VU/LUFS/band meters for Clean, Dirty, Processed. */
+class MeterPanel : public juce::Component
+{
+public:
+    explicit MeterPanel (CleanupProcessor& p) : proc (p) { for (auto& row : val) row.fill (-200.0f); }
+    void update();                    // 30 Hz from the editor
+    void paint (juce::Graphics&) override;
+    std::function<bool()> hideHints;   // true while a quiz is open (don't give the answer away)
+    juce::Rectangle<int> footerArea() const { return getLocalBounds().reduced (10, 8).removeFromBottom (26); }
+
+private:
+    void paintVu (juce::Graphics&, juce::Rectangle<int>);
+    CleanupProcessor& proc;
+    std::array<std::array<float, cl::kNumMeterKinds>, 3> val {};
+    std::array<float, 3> peakHold { -200.0f, -200.0f, -200.0f };
+    std::array<int, 3> holdTicks {};
+    float needle = -20.0f;
+};
+
 /** Box behind the method-question buttons. */
 class MethodPanel : public juce::Component
 {
@@ -89,6 +108,7 @@ public:
     int selectedBand() const { return selBand; }
     bool ja() const { return proc.isJapanese(); }
     bool needsMethodChoice() const;
+    void tickForSnapshot() { timerCallback(); }   // tests: render without a running timer
     juce::String tr (const char* jaText, const char* enText) const { return juce::String::fromUTF8 (ja() ? jaText : enText); }
 
 private:
@@ -105,6 +125,10 @@ private:
 
     CleanupProcessor& proc;
     SpectrumView spectrum;
+    MeterPanel meterPanel;
+    juce::ComboBox vuRefBox;
+    juce::TextButton resetIBtn;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> vuRefAtt;
     int selBand = 0;
     juce::String lastToolSig;
 

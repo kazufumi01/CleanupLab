@@ -255,7 +255,7 @@ void SpectrumView::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseW
 //==============================================================================
 // Editor
 CleanupEditor::CleanupEditor (CleanupProcessor& p)
-    : AudioProcessorEditor (&p), proc (p), spectrum (p, *this)
+    : AudioProcessorEditor (&p), proc (p), spectrum (p, *this), meterPanel (p)
 {
     auto& lf = getLookAndFeel();
     lf.setColour (juce::Slider::rotarySliderFillColourId, kAccent);
@@ -266,6 +266,13 @@ CleanupEditor::CleanupEditor (CleanupProcessor& p)
     lf.setColour (juce::PopupMenu::backgroundColourId, kPanel);
 
     addAndMakeVisible (spectrum);
+    addAndMakeVisible (meterPanel);
+    meterPanel.hideHints = [this] { return needsMethodChoice(); };
+    vuRefBox.addItemList ({ "0VU = -18 dBFS", "0VU = -14 dBFS", "0VU = -20 dBFS" }, 1);
+    addAndMakeVisible (vuRefBox);
+    vuRefAtt = std::make_unique<CA> (proc.apvts, pid::vuRef, vuRefBox);
+    addAndMakeVisible (resetIBtn);
+    resetIBtn.onClick = [this] { proc.getMeters().requestIntegratedReset(); };
 
     addAndMakeVisible (missionBox);
     missionBox.onChange = [this]
@@ -344,7 +351,7 @@ CleanupEditor::CleanupEditor (CleanupProcessor& p)
     refreshMissionBox();
     selectBand (0);
     refreshTexts();
-    setSize (1040, 720);
+    setSize (1180, 740);
     startTimerHz (30);
 }
 
@@ -373,9 +380,9 @@ void CleanupEditor::refreshMissionBox()
         const char grp = ms[(size_t) i].code[0];
         if (grp != lastGroup)
         {
-            static const char* hj[3] = { "1. 道具を1つに限定", "2. 量で方法を選ぶ", "3. 自由練習" };
-            static const char* he[3] = { "1. One tool only", "2. Choose the method", "3. Free practice" };
-            const int gi = juce::jlimit (0, 2, grp - '1');
+            static const char* hj[4] = { "0. メーターで見つける", "1. 道具を1つに限定", "2. 量で方法を選ぶ", "3. 自由練習" };
+            static const char* he[4] = { "0. Find it on the meters", "1. One tool only", "2. Choose the method", "3. Free practice" };
+            const int gi = juce::jlimit (0, 3, grp - '0');
             missionBox.addSectionHeading (tr (hj[gi], he[gi]));
             lastGroup = grp;
         }
@@ -409,6 +416,7 @@ void CleanupEditor::refreshTexts()
     revealBtn.setButtonText (tr ("答え合わせ", "Reveal"));
     langBtn.setButtonText (ja() ? "EN" : "JA");
     saveSlotBtn.setButtonText (tr ("この案を保存", "Save this answer"));
+    resetIBtn.setButtonText (tr ("LUFS-I リセット", "Reset LUFS-I"));
     hpfOn.setButtonText (tr ("ローカット", "Low cut"));
     lpfOn.setButtonText (tr ("ハイカット", "High cut"));
     bandOn.setButtonText ("On");
@@ -437,6 +445,7 @@ void CleanupEditor::timerCallback()
     const auto sig = toolSignature();
     if (sig != lastToolSig) { lastToolSig = sig; refreshTexts(); }
     spectrum.repaint();
+    meterPanel.update();
     repaint (resultArea);
     repaint (cardArea);
 }
@@ -471,7 +480,15 @@ void CleanupEditor::resized()
     r.removeFromTop (6);
 
     auto bottom = r.removeFromBottom (222);
+    meterPanel.setBounds (r.removeFromRight (318).reduced (0, 2));
+    r.removeFromRight (8);
     spectrum.setBounds (r.reduced (0, 2));
+    {
+        auto f = meterPanel.footerArea() + meterPanel.getPosition();
+        resetIBtn.setBounds (f.removeFromRight (96).reduced (1));
+        f.removeFromRight (6);
+        vuRefBox.setBounds (f.removeFromRight (150).reduced (1));
+    }
 
     // method question overlay / answer slot tabs
     const auto& m = proc.mission();
@@ -482,7 +499,7 @@ void CleanupEditor::resized()
     methodPanel.setVisible (ask);
     if (ask)
     {
-        methodArea = spectrum.getBounds().withSizeKeepingCentre (560, 230);
+        methodArea = spectrum.getBounds().withSizeKeepingCentre (std::min (600, spectrum.getWidth() - 40), 230);
         methodPanel.setBounds (methodArea);
         methodPanel.title = tr ("STEP 1　方法を選ぶ", "STEP 1   Choose the method");
         methodPanel.body = tr (m.hintJa, m.hintEn);
@@ -812,7 +829,7 @@ void CleanupEditor::paintResultPanel (juce::Graphics& g, juce::Rectangle<int> ar
                              : tr ("　→ 正解は ", "  -> answer: ") + tr (opts[(size_t) proc.correctMethod()].ja, opts[(size_t) proc.correctMethod()].en)),
                     r.removeFromTop (16), juce::Justification::centredLeft);
         g.setColour (kMuted); g.setFont (uiFont (10.5f));
-        g.drawFittedText (tr (ex.ja, ex.en), r, juce::Justification::topLeft, 4);
+        g.drawFittedText (tr (ex.ja, ex.en), r, juce::Justification::topLeft, 7);
     }
     else if (proc.isRevealed())
     {
@@ -825,4 +842,110 @@ void CleanupEditor::paintResultPanel (juce::Graphics& g, juce::Rectangle<int> ar
         g.drawFittedText (tr ("「答え合わせ」で仕込まれた汚れを表示します。「やり直し」で同じミッションの別の問題。",
                               "Reveal shows the hidden problem. Retry gives a new problem for the same mission."), r, juce::Justification::topLeft, 3);
     }
+}
+
+//==============================================================================
+// MeterPanel
+void MeterPanel::update()
+{
+    auto& mb = proc.getMeters();
+    for (int s = 0; s < 3; ++s)
+    {
+        for (int k = 0; k < cl::kNumMeterKinds; ++k) val[(size_t) s][(size_t) k] = mb.get (s, k);
+        // peak: 1.5 s hold, then 20 dB/s fall
+        const float pk = val[(size_t) s][cl::kMPeak];
+        if (pk >= peakHold[(size_t) s]) { peakHold[(size_t) s] = pk; holdTicks[(size_t) s] = 45; }
+        else if (holdTicks[(size_t) s] > 0) --holdTicks[(size_t) s];
+        else peakHold[(size_t) s] = std::max (pk, peakHold[(size_t) s] - 20.0f / 30.0f);
+    }
+    const int mon = (int) proc.apvts.getRawParameterValue (pid::monitor)->load();
+    const float target = val[(size_t) juce::jlimit (0, 2, mon)][cl::kMVu];
+    needle = juce::jlimit (-22.0f, 4.0f, target); // ballistics are already in the VU model
+    repaint();
+}
+
+void MeterPanel::paintVu (juce::Graphics& g, juce::Rectangle<int> area)
+{
+    g.setColour (juce::Colour (0xfff1e6c8)); g.fillRoundedRectangle (area.toFloat(), 6.0f);   // warm VU face
+    const auto c = juce::Point<float> ((float) area.getCentreX(), (float) area.getBottom() + 18.0f);
+    const float rad = (float) area.getHeight() + 2.0f;
+    auto angleFor = [] (float vu) { // −20 … +3 VU mapped on the classic non-linear (voltage) scale
+        const float v = std::pow (10.0f, vu / 20.0f), v0 = std::pow (10.0f, -20.0f / 20.0f), v1 = std::pow (10.0f, 3.0f / 20.0f);
+        return juce::jmap ((v - v0) / (v1 - v0), -0.85f, 0.85f); };
+    g.setFont (ui::uiFont (9.5f, true));
+    for (float vu : { -20.0f, -10.0f, -7.0f, -5.0f, -3.0f, -2.0f, -1.0f, 0.0f, 1.0f, 2.0f, 3.0f })
+    {
+        const float a = angleFor (vu);
+        const auto p1 = c + juce::Point<float> (std::sin (a), -std::cos (a)) * (rad - 14.0f);
+        const auto p2 = c + juce::Point<float> (std::sin (a), -std::cos (a)) * (rad - 6.0f);
+        g.setColour (vu > 0.0f ? juce::Colour (0xffc0392b) : juce::Colour (0xff2b2b2b));
+        g.drawLine ({ p1, p2 }, vu == 0.0f ? 2.0f : 1.2f);
+        const auto pt = c + juce::Point<float> (std::sin (a), -std::cos (a)) * (rad - 24.0f);
+        if (vu == -20.0f || vu == -10.0f || vu == -5.0f || vu == 0.0f || vu == 3.0f)
+            g.drawText (juce::String ((int) vu), juce::Rectangle<float> (pt.x - 12, pt.y - 6, 24, 12), juce::Justification::centred);
+    }
+    g.setColour (juce::Colour (0xff2b2b2b)); g.setFont (ui::uiFont (13.0f, true));
+    g.drawText ("VU", area.withTrimmedTop (area.getHeight() / 2).withHeight (18), juce::Justification::centred);
+    const float a = angleFor (needle);
+    g.setColour (juce::Colour (0xff1a1a1a));
+    g.drawLine ({ c + juce::Point<float> (std::sin (a), -std::cos (a)) * 20.0f, c + juce::Point<float> (std::sin (a), -std::cos (a)) * (rad - 4.0f) }, 1.6f);
+    const int mon = (int) proc.apvts.getRawParameterValue (pid::monitor)->load();
+    static const char* names[4] { "Clean", "Dirty", "Processed", "Processed" };
+    g.setFont (ui::uiFont (9.5f)); g.setColour (juce::Colour (0xff555555));
+    g.drawText (names[juce::jlimit (0, 3, mon)], area.reduced (6, 4), juce::Justification::bottomRight);
+}
+
+void MeterPanel::paint (juce::Graphics& g)
+{
+    using namespace ui;
+    g.setColour (kPanel); g.fillRoundedRectangle (getLocalBounds().toFloat(), 6.0f);
+    auto r = getLocalBounds().reduced (10, 8);
+    r.removeFromBottom (30); // footer controls
+    const bool isJa = proc.isJapanese();
+    g.setColour (kGold); g.setFont (uiFont (12.0f, true));
+    g.drawText (juce::String::fromUTF8 (isJa ? "メーター" : "Meters"), r.removeFromTop (18), juce::Justification::centredLeft);
+
+    paintVu (g, r.removeFromTop (92).reduced (20, 0));
+    r.removeFromTop (6);
+
+    const int labelW = 64, colW = (r.getWidth() - labelW) / 3;
+    auto hdr = r.removeFromTop (16);
+    g.setFont (uiFont (10.5f, true));
+    hdr.removeFromLeft (labelW);
+    const juce::Colour cols[3] { kClean, kDirty, kAccent };
+    const char* colNames[3] { "Clean", "Dirty", isJa ? "処理後" : "Processed" };
+    for (int s = 0; s < 3; ++s) { g.setColour (cols[s]); g.drawText (juce::String::fromUTF8 (colNames[s]), hdr.removeFromLeft (colW), juce::Justification::centred); }
+
+    struct Row { int kind; const char* label; float lo, hi; };
+    const Row rows[] { { cl::kMPeak, "Peak", -60, 0 }, { cl::kMRms, "RMS", -60, 0 }, { cl::kMVu, "VU", -20, 3 },
+                       { cl::kMLufsM, "LUFS-M", -60, 0 }, { cl::kMLufsS, "LUFS-S", -60, 0 }, { cl::kMLufsI, "LUFS-I", -60, 0 },
+                       { cl::kMLow, "<40Hz", -80, -10 }, { cl::kMHigh, ">14kHz", -80, -10 } };
+    const int rowH = std::max (16, std::min (22, r.getHeight() / 9));
+    for (const auto& row : rows)
+    {
+        auto line = r.removeFromTop (rowH);
+        g.setColour (kText); g.setFont (uiFont (10.5f, true));
+        g.drawText (row.label, line.removeFromLeft (labelW), juce::Justification::centredLeft);
+        for (int s = 0; s < 3; ++s)
+        {
+            auto cell = line.removeFromLeft (colW).reduced (2, 2);
+            const float v = row.kind == cl::kMPeak ? peakHold[(size_t) s] : val[(size_t) s][(size_t) row.kind];
+            const float frac = juce::jlimit (0.0f, 1.0f, (v - row.lo) / (row.hi - row.lo));
+            g.setColour (kLine); g.fillRoundedRectangle (cell.toFloat(), 2.0f);
+            g.setColour (cols[s].withAlpha (0.45f)); g.fillRoundedRectangle (cell.toFloat().withWidth (cell.getWidth() * frac), 2.0f);
+            // highlight a meter that reacts to the dirt (Dirty clearly above Clean)
+            if (s == 1 && ! (hideHints && hideHints()))
+            {
+                const float d = v - (row.kind == cl::kMPeak ? peakHold[0] : val[0][(size_t) row.kind]);
+                if (v > -150.0f && d >= 0.5f) { g.setColour (juce::Colours::orange); g.drawRoundedRectangle (cell.toFloat(), 2.0f, 1.2f); }
+            }
+            g.setColour (kText); g.setFont (uiFont (10.5f));
+            g.drawText (v <= -150.0f ? juce::String::fromUTF8 ("—") : juce::String (v, 1), cell, juce::Justification::centred);
+        }
+    }
+    r.removeFromTop (4);
+    g.setColour (kMuted); g.setFont (uiFont (9.5f));
+    g.drawFittedText (juce::String::fromUTF8 (isJa ? "オレンジ枠＝Dirty が Clean より 0.5dB 以上大きいメーター。Peak/RMS/帯域は dBFS、LUFS は K 特性。"
+                                                   : "Orange frame = Dirty reads 0.5 dB+ above Clean. Peak/RMS/bands in dBFS, LUFS K-weighted."),
+                      r, juce::Justification::topLeft, 3);
 }

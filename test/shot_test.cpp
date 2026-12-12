@@ -14,12 +14,20 @@ static void shot (CleanupProcessor& proc, const juce::File& dir, const juce::Str
 {
     std::unique_ptr<juce::AudioProcessorEditor> ed (proc.createEditor());
     juce::Image img;
-    for (int k = 0; k < 12; ++k) img = ed->createComponentSnapshot (ed->getLocalBounds(), true, 1.0f);
+    juce::AudioBuffer<float> buf (2, 512); juce::MidiBuffer midi;
+    for (int k = 0; k < 12; ++k)
+    {
+        for (int b = 0; b < 3; ++b) { buf.clear(); proc.processBlock (buf, midi); }
+        if (auto* ce = dynamic_cast<CleanupEditor*> (ed.get())) ce->tickForSnapshot();
+        img = ed->createComponentSnapshot (ed->getLocalBounds(), true, 1.0f);
+    }
     juce::File f = dir.getChildFile (name + ".png"); f.deleteFile();
     juce::FileOutputStream os (f); juce::PNGImageFormat png; png.writeImageToStream (img, os);
     const auto& r = proc.getResult();
     std::printf ("%-22s mission %s valid=%d pass=%d score=%.1f red=%.1f dmg=%.2f\n", name.toRawUTF8(), proc.mission().code, (int) r.valid, (int) r.pass, r.score, r.noise.reductionDb, r.noise.damageDb);
 }
+
+static int idx (const char* code) { const auto& m = cl::missions(); for (int i = 0; i < (int) m.size(); ++i) if (juce::String (m[(size_t) i].code) == code) return i; return 0; }
 
 int main (int argc, char** argv)
 {
@@ -33,30 +41,30 @@ int main (int argc, char** argv)
     set (pid::source, 1.0f);
 
     // 1-1: rumble × low cut, partially solved
-    proc.setMission (0);
+    proc.setMission (idx ("1-1"));
     set (pid::hpfFreq, proc.getChallenge().items[0].freq * 1.2f); set (pid::hpfSlope, 3.0f);
     runAudio (proc, 5.0); shot (proc, dir, "m11_ja");
     proc.setJapanese (false); shot (proc, dir, "m11_en"); proc.setJapanese (true);
 
     // 1-3: mud × one bell, close answer
-    proc.setMission (2);
+    proc.setMission (idx ("1-3"));
     { const auto& it = proc.getChallenge().items[0]; set (bandId (0, "Freq"), it.freq * 1.05f); set (bandId (0, "Gain"), -it.gainDb + 1.0f); set (bandId (0, "Q"), it.q); }
     runAudio (proc, 5.0); shot (proc, dir, "m13_ja");
 
     // 1-5: hum × notches
-    proc.setMission (4);
+    proc.setMission (idx ("1-5"));
     { const auto& it = proc.getChallenge().items[0]; for (int k = 0; k < (int) it.q; ++k) { set (bandId (k, "Freq"), it.freq * (k + 1)); set (bandId (k, "Gain"), -20.0f); set (bandId (k, "Q"), 90.0f); } }
     runAudio (proc, 5.0); shot (proc, dir, "m15_ja");
 
     // 2-1: method question (not answered yet), then answered
-    proc.setMission (5);
+    proc.setMission (idx ("2-1"));
     runAudio (proc, 3.0); shot (proc, dir, "m21_question");
     proc.chooseMethod (1);
     set (pid::hpfFreq, proc.getChallenge().items[0].freq * 1.1f);
     runAudio (proc, 5.0); shot (proc, dir, "m21_answered");
 
     // 2-5: three answers
-    proc.setMission (9);
+    proc.setMission (idx ("2-5"));
     set (pid::hpfFreq, proc.getChallenge().items[0].freq * 1.3f); set (pid::hpfSlope, 3.0f);
     runAudio (proc, 4.0); proc.saveSlot();
     proc.chooseMethod (1); set (bandId (0, "Freq"), 22.0f); set (bandId (0, "Gain"), -12.0f); set (bandId (0, "Q"), 0.7f);
@@ -65,5 +73,14 @@ int main (int argc, char** argv)
     for (int k = 0; k < 3; ++k) { set (bandId (k, "Freq"), 20.0f + 7.0f * k); set (bandId (k, "Gain"), -15.0f); set (bandId (k, "Q"), 1.4f); }
     runAudio (proc, 4.0); proc.saveSlot();
     runAudio (proc, 1.0); shot (proc, dir, "m25_ja");
+
+    // 0-1: meter quiz (question open, meters visible)
+    proc.setMission (idx ("0-1"));
+    set (pid::monitor, 1.0f);
+    runAudio (proc, 4.0); shot (proc, dir, "m01_question");
+    proc.chooseMethod (1);
+    set (pid::hpfFreq, proc.getChallenge().items[0].freq * 1.3f); set (pid::hpfSlope, 3.0f);
+    set (pid::monitor, 2.0f);
+    runAudio (proc, 5.0); shot (proc, dir, "m01_answered");
     return 0;
 }

@@ -60,6 +60,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout CleanupProcessor::createLayo
         l.add (std::make_unique<AudioParameterFloat> (ParameterID { bandId (b, "Q"), 1 },    n + "Q", logRange (0.3f, 100.0f), 1.0f, qa));
     }
     l.add (std::make_unique<AudioParameterFloat> (ParameterID { pid::outGain, 1 }, "Output", NormalisableRange<float> (-12.0f, 12.0f, 0.1f), 0.0f, db));
+    l.add (std::make_unique<AudioParameterChoice> (ParameterID { pid::vuRef, 1 }, "VU Reference", StringArray { "0VU = -18 dBFS", "0VU = -14 dBFS", "0VU = -20 dBFS" }, 0));
     return l;
 }
 
@@ -77,6 +78,7 @@ void CleanupProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     chain.prepare (sr); chainNoise.prepare (sr); chainClean.prepare (sr);
     demo.prepare (sr);
     analyzer.setSampleRate (sr);
+    meters.prepare (sr);
     for (auto* b : { &cleanBuf, &dirtyBuf, &noiseBuf, &noiseOutBuf, &cleanOutBuf })
         b->setSize (2, samplesPerBlock, false, true, true);
     for (auto& m : mono) m.assign ((size_t) samplesPerBlock, 0.0f);
@@ -167,6 +169,10 @@ void CleanupProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
     const float* ptrs[cl::kNumSig];
     for (int s = 0; s < cl::kNumSig; ++s) ptrs[s] = mono[(size_t) s].data();
     analyzer.push (ptrs, n);
+    {
+        const juce::AudioBuffer<float>* mb[3] { &cleanBuf, &dirtyBuf, &buffer };
+        meters.process (mb, nCh, n, vuRefDb());
+    }
 
     // 5) Monitor
     const int mon = (int) apvts.getRawParameterValue (pid::monitor)->load();
@@ -190,7 +196,7 @@ void CleanupProcessor::timerCallback() { pollAnalysis(); }
 
 void CleanupProcessor::pollAnalysis()
 {
-    if (analyzerResetPending.exchange (false)) analyzer.reset();
+    if (analyzerResetPending.exchange (false)) { analyzer.reset(); meters.requestIntegratedReset(); }
     analyzer.pull();
     const auto& m = mission();
     MissionResult r;
@@ -244,6 +250,7 @@ void CleanupProcessor::applyMission (int idx, uint32_t seed, int choice)
     revealed = false;
     for (auto& s : slots) s = {};
     analyzer.reset();
+    meters.requestIntegratedReset();
     publishTools();
 }
 
