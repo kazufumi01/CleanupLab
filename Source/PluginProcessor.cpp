@@ -61,6 +61,21 @@ juce::AudioProcessorValueTreeState::ParameterLayout CleanupProcessor::createLayo
     }
     l.add (std::make_unique<AudioParameterFloat> (ParameterID { pid::outGain, 1 }, "Output", NormalisableRange<float> (-12.0f, 12.0f, 0.1f), 0.0f, db));
     l.add (std::make_unique<AudioParameterChoice> (ParameterID { pid::vuRef, 1 }, "VU Reference", StringArray { "0VU = -18 dBFS", "0VU = -14 dBFS", "0VU = -20 dBFS" }, 0));
+    auto ms = AudioParameterFloatAttributes().withLabel ("ms").withStringFromValueFunction ([] (float v, int) { return String (v, v < 10.0f ? 1 : 0); });
+    auto ra = AudioParameterFloatAttributes().withStringFromValueFunction ([] (float v, int) { return String (v, 1) + ":1"; });
+    for (int k = 0; k < cl::kNumDyn; ++k)
+    {
+        const String n = "Dyn " + String (k + 1) + " ";
+        l.add (std::make_unique<AudioParameterBool>   (ParameterID { dynId (k, "On"), 1 },    n + "On", false));
+        l.add (std::make_unique<AudioParameterChoice> (ParameterID { dynId (k, "Type"), 1 },  n + "Type", StringArray { "Bell", "High Shelf" }, 0));
+        l.add (std::make_unique<AudioParameterFloat>  (ParameterID { dynId (k, "Freq"), 1 },  n + "Freq", logRange (20.0f, 20000.0f), k == 0 ? 3000.0f : 7000.0f, hz));
+        l.add (std::make_unique<AudioParameterFloat>  (ParameterID { dynId (k, "Q"), 1 },     n + "Q", logRange (0.3f, 20.0f), 2.0f, qa));
+        l.add (std::make_unique<AudioParameterFloat>  (ParameterID { dynId (k, "Thr"), 1 },   n + "Threshold", NormalisableRange<float> (-60.0f, 0.0f, 0.1f), -20.0f, db));
+        l.add (std::make_unique<AudioParameterFloat>  (ParameterID { dynId (k, "Ratio"), 1 }, n + "Ratio", logRange (1.0f, 20.0f), 4.0f, ra));
+        l.add (std::make_unique<AudioParameterFloat>  (ParameterID { dynId (k, "Range"), 1 }, n + "Range", NormalisableRange<float> (0.0f, 24.0f, 0.1f), 12.0f, db));
+        l.add (std::make_unique<AudioParameterFloat>  (ParameterID { dynId (k, "Atk"), 1 },   n + "Attack", logRange (0.1f, 100.0f), 5.0f, ms));
+        l.add (std::make_unique<AudioParameterFloat>  (ParameterID { dynId (k, "Rel"), 1 },   n + "Release", logRange (5.0f, 1000.0f), 80.0f, ms));
+    }
     return l;
 }
 
@@ -79,6 +94,8 @@ void CleanupProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     demo.prepare (sr);
     analyzer.setSampleRate (sr);
     meters.prepare (sr);
+    dynMeasure.prepare (sr);
+    activity.assign ((size_t) samplesPerBlock, 0.0f);
     for (auto* b : { &cleanBuf, &dirtyBuf, &noiseBuf, &noiseOutBuf, &cleanOutBuf })
         b->setSize (2, samplesPerBlock, false, true, true);
     for (auto& m : mono) m.assign ((size_t) samplesPerBlock, 0.0f);
@@ -104,6 +121,15 @@ cl::ChainParams CleanupProcessor::readChainParams() const
         p.bGain[(size_t) b] = v (bandId (b, "Gain"));
         p.bQ[(size_t) b]    = lq > 0.0f ? lq : v (bandId (b, "Q"));
     }
+    const int nd = allowDyn.load(), lt = lockDynType.load();
+    for (int k = 0; k < cl::kNumDyn; ++k)
+    {
+        auto& d = p.dyn[(size_t) k];
+        d.on = v (dynId (k, "On")) > 0.5f && k < nd;
+        d.type = lt >= 0 ? lt : (int) v (dynId (k, "Type"));
+        d.freq = v (dynId (k, "Freq")); d.q = v (dynId (k, "Q")); d.thrDb = v (dynId (k, "Thr"));
+        d.ratio = v (dynId (k, "Ratio")); d.rangeDb = v (dynId (k, "Range")); d.atkMs = v (dynId (k, "Atk")); d.relMs = v (dynId (k, "Rel"));
+    }
     return p;
 }
 
@@ -113,7 +139,7 @@ void CleanupProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
     const int n = buffer.getNumSamples();
     const int nCh = std::min (2, buffer.getNumChannels());
     for (int c = getTotalNumInputChannels(); c < buffer.getNumChannels(); ++c) buffer.clear (c, 0, n);
-    if (n > cleanBuf.getNumSamples() || n > (int) mono[0].size()) return; // host broke the contract; pass through
+    if (n > cleanBuf.getNumSamples() || n > (int) mono[0].size() || n > (int) activity.size()) return; // host broke the contract; pass through
 
     if (dirtPending.load())
     {
@@ -143,7 +169,7 @@ void CleanupProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
 
     // 2) Dirt → d (noise/hum part also kept separately)
     noiseBuf.clear();
-    dirt.process (buffer, &noiseBuf);
+    dirt.process (buffer, &noiseBuf, activity.data());
     for (int c = 0; c < nCh; ++c) dirtyBuf.copyFrom (c, 0, buffer, c, 0, n);
 
     // 3) User chain → y, plus the same chain on the noise alone and on the clean programme alone (measurement)
@@ -169,6 +195,7 @@ void CleanupProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
     const float* ptrs[cl::kNumSig];
     for (int s = 0; s < cl::kNumSig; ++s) ptrs[s] = mono[(size_t) s].data();
     analyzer.push (ptrs, n);
+    dynMeasure.process (mono[cl::kClean].data(), mono[cl::kProc].data(), activity.data(), n);
     {
         const juce::AudioBuffer<float>* mb[3] { &cleanBuf, &dirtyBuf, &buffer };
         meters.process (mb, nCh, n, vuRefDb());
@@ -196,14 +223,21 @@ void CleanupProcessor::timerCallback() { pollAnalysis(); }
 
 void CleanupProcessor::pollAnalysis()
 {
-    if (analyzerResetPending.exchange (false)) { analyzer.reset(); meters.requestIntegratedReset(); }
+    if (analyzerResetPending.exchange (false)) { analyzer.reset(); meters.requestIntegratedReset(); dynMeasure.requestReset(); }
     analyzer.pull();
     const auto& m = mission();
     MissionResult r;
     r.match = analyzer.computeScore (challenge);
     r.noise = analyzer.computeNoise();
     r.analysedSeconds = (float) analyzer.gatedTime();
-    if (m.goal == cl::Goal::ReduceNoise)
+    r.dyn = dynMeasure.read();
+    if (m.goal == cl::Goal::DynMatch)
+    {
+        r.valid = r.dyn.valid && r.match.valid;
+        r.score = 100.0f * std::exp (-std::max (0.0f, r.dyn.loudRms - 1.0f) / 3.0f) * std::exp (-std::max (0.0f, r.dyn.quietRms - 0.5f) / 1.5f);
+        r.pass = r.valid && r.dyn.loudRms <= m.targetDb && r.dyn.quietRms <= m.maxDamageDb;
+    }
+    else if (m.goal == cl::Goal::ReduceNoise)
     {
         r.valid = r.noise.valid;
         const float red = std::max (0.0f, r.noise.reductionDb);
@@ -218,7 +252,7 @@ void CleanupProcessor::pollAnalysis()
         r.score = r.match.score;
         r.pass = r.valid && r.score >= m.passScore;
     }
-    if (m.method == cl::MethodQ::MultiAnswer)
+    if (cl::isMulti (m.method))
         r.pass = slots[0].saved && slots[1].saved && slots[2].saved;
     result = r;
 }
@@ -233,7 +267,7 @@ void CleanupProcessor::setParam (const juce::String& id, float plain)
 void CleanupProcessor::publishTools()
 {
     const auto t = getTools();
-    allowHpf = t.hpf; allowLpf = t.lpf; allowBands = t.nBands;
+    allowHpf = t.hpf; allowLpf = t.lpf; allowBands = t.nBands; allowDyn = t.nDyn; lockDynType = t.lockedDynType;
     lockSlope = t.lockedSlope; lockQ = t.lockedQ;
 }
 
@@ -251,6 +285,8 @@ void CleanupProcessor::applyMission (int idx, uint32_t seed, int choice)
     for (auto& s : slots) s = {};
     analyzer.reset();
     meters.requestIntegratedReset();
+    for (const auto& it : challenge.items) if (it.type == cl::DirtType::DynPeak) dynMeasure.setBand (it.freq, it.q);
+    dynMeasure.requestReset();
     publishTools();
 }
 
@@ -269,6 +305,21 @@ void CleanupProcessor::prepareTools()
         setParam (bandId (b, "Gain"), 0.0f);
         setParam (bandId (b, "Q"), t.lockedQ > 0.0f ? t.lockedQ : (hum ? 10.0f : 1.0f));
     }
+    for (int k = 0; k < cl::kNumDyn; ++k)
+    {
+        const bool on = k < t.nDyn;
+        const int type = t.lockedDynType >= 0 ? t.lockedDynType : 0;
+        setParam (dynId (k, "On"), on ? 1.0f : 0.0f);
+        setParam (dynId (k, "Type"), (float) type);
+        setParam (dynId (k, "Freq"), type == 1 ? 4000.0f : 1000.0f);
+        setParam (dynId (k, "Q"), 2.0f);
+        setParam (dynId (k, "Thr"), 0.0f);     // start with no reduction: the user lowers the threshold
+        setParam (dynId (k, "Ratio"), 4.0f);
+        setParam (dynId (k, "Range"), 12.0f);
+        setParam (dynId (k, "Atk"), 5.0f);
+        setParam (dynId (k, "Rel"), 80.0f);
+    }
+    dynMeasure.requestReset();
     analyzer.reset();
 }
 
@@ -276,7 +327,7 @@ void CleanupProcessor::setMission (int idx)
 {
     applyMission (idx, (uint32_t) juce::Random::getSystemRandom().nextInt(), -1);
     // MultiAnswer missions start on answer A straight away
-    if (mission().method == cl::MethodQ::MultiAnswer) { methodChoice = 0; publishTools(); }
+    if (cl::isMulti (mission().method)) { methodChoice = 0; publishTools(); }
     prepareTools();
 }
 
@@ -284,7 +335,7 @@ void CleanupProcessor::chooseMethod (int choice)
 {
     methodChoice = juce::jlimit (0, 2, choice);
     publishTools();
-    if (mission().method == cl::MethodQ::MultiAnswer && slots[(size_t) methodChoice].saved)
+    if (cl::isMulti (mission().method) && slots[(size_t) methodChoice].saved)
     {
         // recall the saved answer so it can be listened to again
         const auto& p = slots[(size_t) methodChoice].params;
@@ -294,6 +345,14 @@ void CleanupProcessor::chooseMethod (int choice)
             setParam (bandId (b, "On"), p.bOn[(size_t) b] ? 1.0f : 0.0f); setParam (bandId (b, "Freq"), p.bFreq[(size_t) b]);
             setParam (bandId (b, "Gain"), p.bGain[(size_t) b]);          setParam (bandId (b, "Q"), p.bQ[(size_t) b]);
         }
+        for (int k = 0; k < cl::kNumDyn; ++k)
+        {
+            const auto& d = p.dyn[(size_t) k];
+            setParam (dynId (k, "On"), d.on ? 1.0f : 0.0f); setParam (dynId (k, "Type"), (float) d.type);
+            setParam (dynId (k, "Freq"), d.freq); setParam (dynId (k, "Q"), d.q); setParam (dynId (k, "Thr"), d.thrDb);
+            setParam (dynId (k, "Ratio"), d.ratio); setParam (dynId (k, "Range"), d.rangeDb); setParam (dynId (k, "Atk"), d.atkMs); setParam (dynId (k, "Rel"), d.relMs);
+        }
+        dynMeasure.requestReset();
         analyzer.reset();
         return;
     }
@@ -302,11 +361,12 @@ void CleanupProcessor::chooseMethod (int choice)
 
 void CleanupProcessor::saveSlot()
 {
-    if (mission().method != cl::MethodQ::MultiAnswer || methodChoice < 0) return;
+    if (! cl::isMulti (mission().method) || methodChoice < 0) return;
     auto& s = slots[(size_t) methodChoice];
     s.saved = true;
     s.params = readChainParams();
     s.noise = result.noise;
+    s.dyn = result.dyn;
 }
 
 //==============================================================================

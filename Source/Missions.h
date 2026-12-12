@@ -7,9 +7,9 @@
 
 namespace cl
 {
-enum class Goal { MatchClean, ReduceNoise };
-enum class MethodQ { None, RumbleSlope, HumMethod, PeakWidth, MultiAnswer, MeterQuizLow, MeterQuizHigh };
-enum class DirtKind { SubRumble, Rumble, HfNoise, Mud, Harsh, Hum, ShapedPeak, Free0, Free1 };
+enum class Goal { MatchClean, ReduceNoise, DynMatch };
+enum class MethodQ { None, RumbleSlope, HumMethod, PeakWidth, MultiAnswer, MeterQuizLow, MeterQuizHigh, MultiAnswerDyn };
+enum class DirtKind { DynHarsh, DynSib, DynBoom, SubRumble, Rumble, HfNoise, Mud, Harsh, Hum, ShapedPeak, Free0, Free1 };
 
 enum ToolBits { kToolHpf = 1, kToolLpf = 2 };
 
@@ -27,6 +27,8 @@ struct Mission
     float passScore;    // MatchClean: score to pass
     DirtKind dirt;
     MethodQ method;
+    int nDyn = 0;       // dynamic bands available
+    int dynType = -1;   // −1 free, 0 bell, 1 high shelf (de-esser)
 };
 
 inline const std::vector<Mission>& missions()
@@ -41,7 +43,7 @@ inline const std::vector<Mission>& missions()
         { "0-2", "メーターで高域ノイズを見つける", "Find HF noise with the meters",
           "高域ノイズでメーターの反応の違いを確かめる → ハイカットで 6dB 以上減らす（変化 1.0dB 以内）",
           "See how the meters react to HF noise, then cut it 6 dB or more (change within 1.0 dB)",
-          "今度は高域。RMS と LUFS、上がり方が大きいのはどっち？ >14kHz のメーターも見て。",
+          "今度は高域。RMS と LUFS、上がり方が大きいのはどっち？ 14kHz< のメーターも見て。",
           "Now the highs. Which rises more, RMS or LUFS? Check the >14 kHz meter too.",
           kToolLpf, 0, Goal::ReduceNoise, 6.0f, 1.0f, 0.0f, DirtKind::HfNoise, MethodQ::MeterQuizHigh },
         { "1-1", "ランブル × ローカット", "Rumble × Low Cut",
@@ -96,17 +98,44 @@ inline const std::vector<Mission>& missions()
           "Press \"Save this answer\" for each. With all three saved, the table shows which suits a gentle or a deep reduction.",
           kToolHpf, 0, Goal::ReduceNoise, 6.0f, 1.0f, 0.0f, DirtKind::Rumble, MethodQ::MultiAnswer },
 
-        { "3-1", "自由練習：低域・高域", "Free: lows & highs",
+        { "3-1", "強い時だけ出る刺さり × ダイナミックEQ", "Harshness only when loud × dynamic EQ",
+          "強く鳴った瞬間だけ出る 2.5〜4.5kHz の刺さりを取る。強い所の残り 2.5dB 以内・静かな所の変化 0.6dB 以内",
+          "Remove 2.5–4.5 kHz harshness that appears only on loud moments. Loud residual ≤ 2.5 dB, quiet change ≤ 0.6 dB",
+          "① D の◇を刺さる周波数へ（Dirty の山が出たり消えたりする所）② Threshold を下げ、刺さる瞬間だけ GR が振れる位置に ③ Range は 6〜9dB、Attack 1〜5ms。",
+          "1) Move the D diamond to the harsh spot (where the Dirty bump comes and goes)  2) lower Threshold until GR moves only on the harsh moments  3) Range 6–9 dB, Attack 1–5 ms.",
+          0, 0, Goal::DynMatch, 2.5f, 0.6f, 0.0f, DirtKind::DynHarsh, MethodQ::None, 1, 0 },
+        { "3-2", "サ行・シンバルの刺さり × ディエッサー", "Sibilance × de-esser",
+          "6〜9kHz の刺さりをディエッサー（シェルフ型）で取る。強い所の残り 2.5dB 以内・静かな所の変化 0.6dB 以内",
+          "Remove the 6–9 kHz spikes with a (shelf) de-esser. Loud residual ≤ 2.5 dB, quiet change ≤ 0.6 dB",
+          "ディエッサーは「Freq より上を、Threshold を超えた時だけ下げる」道具。Freq は刺さりの少し下に。Attack は速く（1ms 前後）、Release 50〜100ms。",
+          "A de-esser lowers everything above Freq, only while over Threshold. Put Freq a little below the spike. Fast attack (~1 ms), release 50–100 ms.",
+          0, 0, Goal::DynMatch, 2.5f, 0.6f, 0.0f, DirtKind::DynSib, MethodQ::None, 1, 1 },
+        { "3-3", "特定の音で膨らむ低音 × ダイナミックEQ", "Boomy notes × dynamic EQ",
+          "特定の音でだけ膨らむ 90〜160Hz を抑える。強い所の残り 2.5dB 以内・静かな所の変化 0.8dB 以内",
+          "Tame 90–160 Hz that swells only on certain notes. Loud residual ≤ 2.5 dB, quiet change ≤ 0.8 dB",
+          "低域は波形の周期が長いので、Attack 10〜30ms・Release 100〜200ms にすると歪みにくい。Q は 2〜3。",
+          "Low frequencies have long cycles: Attack 10–30 ms and Release 100–200 ms avoid distortion. Q around 2–3.",
+          0, 0, Goal::DynMatch, 2.5f, 0.8f, 0.0f, DirtKind::DynBoom, MethodQ::None, 1, 0 },
+        { "3-4", "固定EQとダイナミックEQを比べる", "Static vs dynamic EQ",
+          "同じ刺さりを 案A ベル（固定）／案B ダイナミックEQ／案C ベル＋ダイナミック で処理し、保存して比べる",
+          "Treat the same harshness with A: static bell / B: dynamic EQ / C: bell + dynamic, save each and compare",
+          "固定EQは強い所に合わせると静かな所まで削れ、静かな所に合わせると強い所が残ります。表の2列を見比べて。",
+          "A static cut sized for the loud moments also cuts the quiet ones; sized for the quiet ones, the loud moments stay harsh. Compare the two columns.",
+          0, 0, Goal::DynMatch, 2.5f, 0.6f, 0.0f, DirtKind::DynHarsh, MethodQ::MultiAnswerDyn, 0, 0 },
+
+        { "4-1", "自由練習：低域・高域", "Free: lows & highs",
           "どの道具を使ってもよい（75点で合格）", "Any tool allowed (pass at 75)",
           "道具の選び方は 2章 を参考に。", "Use what you learned in chapter 2.",
-          kToolHpf | kToolLpf, 6, Goal::MatchClean, 0.0f, 0.0f, 75.0f, DirtKind::Free0, MethodQ::None },
-        { "3-2", "自由練習：EQ", "Free: EQ",
+          kToolHpf | kToolLpf, 6, Goal::MatchClean, 0.0f, 0.0f, 75.0f, DirtKind::Free0, MethodQ::None, 2 },
+        { "4-2", "自由練習：EQ", "Free: EQ",
           "どの道具を使ってもよい（75点で合格）", "Any tool allowed (pass at 75)",
           "山は1〜2個、ハムが混じることもあります。", "One or two peaks, sometimes hum as well.",
-          kToolHpf | kToolLpf, 6, Goal::MatchClean, 0.0f, 0.0f, 75.0f, DirtKind::Free1, MethodQ::None },
+          kToolHpf | kToolLpf, 6, Goal::MatchClean, 0.0f, 0.0f, 75.0f, DirtKind::Free1, MethodQ::None, 2 },
     };
     return m;
 }
+
+inline bool isMulti (MethodQ q) { return q == MethodQ::MultiAnswer || q == MethodQ::MultiAnswerDyn; }
 
 inline const Mission& missionAt (int i) { const auto& m = missions(); return m[(size_t) juce::jlimit (0, (int) m.size() - 1, i)]; }
 
@@ -121,6 +150,9 @@ inline DirtSpec makeMissionDirt (int missionIdx, uint32_t seed)
     auto& it = s.items[0];
     switch (m.dirt)
     {
+        case DirtKind::DynHarsh: it.type = DirtType::DynPeak; it.category = 3; it.freq = logUni (2500.0f, 4500.0f); it.gainDb = 8.0f + r.nextFloat() * 3.0f; it.q = logUni (2.0f, 4.0f); break;
+        case DirtKind::DynSib:   it.type = DirtType::DynPeak; it.category = 4; it.freq = logUni (6000.0f, 9000.0f); it.gainDb = 8.0f + r.nextFloat() * 3.0f; it.q = logUni (1.5f, 2.5f); break;
+        case DirtKind::DynBoom:  it.type = DirtType::DynPeak; it.category = 5; it.freq = logUni (90.0f, 160.0f);   it.gainDb = 10.0f + r.nextFloat() * 3.0f; it.q = logUni (2.0f, 3.0f); break;
         case DirtKind::SubRumble: it.type = DirtType::Rumble; it.freq = logUni (18.0f, 24.0f); it.gainDb = -6.0f + r.nextFloat() * 3.0f; break;
         case DirtKind::Rumble:  it.type = DirtType::Rumble; it.freq = logUni (24.0f, 34.0f); it.gainDb = -12.0f + r.nextFloat() * 4.0f; break;
         case DirtKind::HfNoise: it.type = DirtType::Hiss;   it.freq = logUni (14000.0f, 17000.0f); it.gainDb = -16.0f + r.nextFloat() * 4.0f; break;
@@ -163,10 +195,13 @@ inline std::array<MethodOption, 3> methodOptions (MethodQ q)
                                              { "狭い Q（8.0）", "Narrow Q (8.0)" } }};
         case MethodQ::MeterQuizLow:  return {{ { "LUFS が大きく上がり、<40Hz は変わらない", "LUFS rises a lot, <40 Hz unchanged" },
                                                { "Peak・RMS・VU・<40Hz が上がり、LUFS はほとんど動かない", "Peak, RMS, VU and <40 Hz rise; LUFS barely moves" },
-                                               { ">14kHz だけが上がる", "Only >14 kHz rises" } }};
+                                               { "14kHz< だけが上がる", "Only 14 kHz< rises" } }};
         case MethodQ::MeterQuizHigh: return {{ { "RMS の方が LUFS より大きく上がる", "RMS rises more than LUFS" },
-                                               { "LUFS の方が RMS より大きく上がり、>14kHz がはっきり上がる", "LUFS rises more than RMS, and >14 kHz clearly rises" },
+                                               { "LUFS の方が RMS より大きく上がり、14kHz< がはっきり上がる", "LUFS rises more than RMS, and 14 kHz< clearly rises" },
                                                { "<40Hz だけが上がる", "Only <40 Hz rises" } }};
+        case MethodQ::MultiAnswerDyn: return {{ { "案A ベル（固定）", "A: Static bell" },
+                                                { "案B ダイナミックEQ", "B: Dynamic EQ" },
+                                                { "案C ベル＋ダイナミック", "C: Bell + dynamic" } }};
         case MethodQ::MultiAnswer: return {{ { "案A ローカット", "A: Low cut" },
                                              { "案B ベル1つ", "B: One bell" },
                                              { "案C ベル3つ", "C: Three bells" } }};
@@ -182,7 +217,7 @@ inline int correctMethod (const Mission& m, const DirtSpec& s)
         case MethodQ::HumMethod:   return 0;
         case MethodQ::PeakWidth:   { const float q = s.items[0].q; return q < 2.0f ? 0 : (q < 5.0f ? 1 : 2); }
         case MethodQ::MeterQuizLow: case MethodQ::MeterQuizHigh: return 1;
-        case MethodQ::MultiAnswer: case MethodQ::None: default: return -1;
+        case MethodQ::MultiAnswer: case MethodQ::MultiAnswerDyn: case MethodQ::None: default: return -1;
     }
 }
 
@@ -208,12 +243,12 @@ inline MethodOption methodExplanation (const Mission& m, const DirtSpec& s)
         case MethodQ::MeterQuizHigh:
             return { "K 特性は約 2kHz から上を +4dB 持ち上げるので、高域ノイズは RMS より LUFS の方が大きく動きます。耳の感度に近い LUFS は高域に敏感、RMS は全帯域を平等に数える、という違いです。",
                      "K-weighting lifts everything above about 2 kHz by 4 dB, so HF noise moves LUFS more than RMS. LUFS follows the ear's sensitivity to the highs; RMS counts every band equally." };
-        case MethodQ::MultiAnswer: case MethodQ::None: default: return { "", "" };
+        case MethodQ::MultiAnswer: case MethodQ::MultiAnswerDyn: case MethodQ::None: default: return { "", "" };
     }
 }
 
 /** Tools actually usable for a mission once the method has been chosen (choice = −1: not chosen yet). */
-struct ToolSet { bool hpf = false, lpf = false; int nBands = 0; int lockedSlope = -1; float lockedQ = 0.0f; bool locked() const { return lockedSlope >= 0 || lockedQ > 0.0f; } };
+struct ToolSet { bool hpf = false, lpf = false; int nBands = 0; int nDyn = 0; int lockedDynType = -1; int lockedSlope = -1; float lockedQ = 0.0f; };
 
 inline ToolSet toolsFor (const Mission& m, const DirtSpec& s, int choice)
 {
@@ -222,11 +257,13 @@ inline ToolSet toolsFor (const Mission& m, const DirtSpec& s, int choice)
     t.hpf = (m.tools & kToolHpf) != 0;
     t.lpf = (m.tools & kToolLpf) != 0;
     t.nBands = m.nBands >= 0 ? m.nBands : (int) s.items[0].q;
+    t.nDyn = m.nDyn; t.lockedDynType = m.dynType;
     switch (m.method)
     {
         case MethodQ::RumbleSlope: { static const int sl[3] { 1, 2, 3 }; t.lockedSlope = sl[juce::jlimit (0, 2, choice)]; break; }
         case MethodQ::HumMethod:   if (choice == 0) t.nBands = (int) s.items[0].q; else if (choice == 1) t.nBands = 1; else { t.nBands = 0; t.hpf = true; } break;
         case MethodQ::PeakWidth:   { static const float q[3] { 1.0f, 3.0f, 8.0f }; t.lockedQ = q[juce::jlimit (0, 2, choice)]; break; }
+        case MethodQ::MultiAnswerDyn: t.nBands = (choice == 0 || choice == 2) ? 1 : 0; t.nDyn = (choice >= 1) ? 1 : 0; t.lockedDynType = 0; break;
         case MethodQ::MultiAnswer: if (choice == 0) { t.hpf = true; t.nBands = 0; } else { t.hpf = false; t.nBands = choice == 1 ? 1 : 3; } break;
         case MethodQ::None: default: break;
     }

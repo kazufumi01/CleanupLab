@@ -49,7 +49,7 @@ public:
     double eqDbForY (float y) const;
 
 private:
-    enum { kHpfNode = 100, kLpfNode = 101 };
+    enum { kHpfNode = 100, kLpfNode = 101, kDynNode0 = 200 };
     int hitNode (juce::Point<float> pos) const;
     juce::Point<float> nodePos (int node, const cl::ChainParams& p) const;
     void beginGestures (int node);
@@ -106,6 +106,8 @@ public:
 
     void selectBand (int b);
     int selectedBand() const { return selBand; }
+    void selectDyn (int k);
+    int selectedDyn() const { return selDyn; }
     bool ja() const { return proc.isJapanese(); }
     bool needsMethodChoice() const;
     void tickForSnapshot() { timerCallback(); }   // tests: render without a running timer
@@ -114,6 +116,7 @@ public:
 private:
     void timerCallback() override;
     void rebindBandControls();
+    void rebindDynControls();
     void refreshTexts();
     void refreshMissionBox();
     void layoutTools (juce::Rectangle<int> area);
@@ -129,7 +132,7 @@ private:
     juce::ComboBox vuRefBox;
     juce::TextButton resetIBtn;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> vuRefAtt;
-    int selBand = 0;
+    int selBand = 0, selDyn = 0, toolTab = 0;
     juce::String lastToolSig;
 
     using SA = juce::AudioProcessorValueTreeState::SliderAttachment;
@@ -151,6 +154,17 @@ private:
     std::array<juce::TextButton, cl::kNumBands> bandBtns;
     juce::Slider bFreq, bGain, bQ;
     juce::Label lFreq, lGain, lQ, lOut, lHpfF, lLpfF;
+    // dynamic band (dynamic EQ / de-esser)
+    juce::ToggleButton dynOn;
+    juce::ComboBox dynType;
+    std::array<juce::TextButton, cl::kNumDyn> dynBtns;
+    std::array<juce::Slider, 7> dynKnobs;           // Freq, Q, Thr, Range, Ratio, Atk, Rel
+    std::array<juce::Label, 7> dynLabels;
+    std::array<juce::TextButton, 3> tabBtns;         // when not everything fits: Filters / Bells / Dynamic
+    std::unique_ptr<BA> dynOnAtt;
+    std::unique_ptr<CA> dynTypeAtt;
+    std::array<std::unique_ptr<SA>, 7> dynAtts;
+    juce::Rectangle<int> dynArea, grArea;
 
     std::unique_ptr<CA> sourceAtt, hpfSlopeAtt, lpfSlopeAtt;
     std::unique_ptr<BA> hpfOnAtt, lpfOnAtt, bandOnAtt;

@@ -49,6 +49,32 @@ static ScoreResult run (const DirtSpec& spec, const ChainParams& p, int var = 0,
     return an.computeScore (spec);
 }
 
+static DynMeasure::Result runDyn (const DirtSpec& spec, const ChainParams& p, int var, double seconds, float* grMax = nullptr)
+{
+    const double fs = 48000.0; const int blk = 512;
+    StemSynth demo; demo.prepare (fs); demo.setVariation (var);
+    DirtEngine dirt; dirt.prepare (fs); dirt.apply (spec);
+    CleanChain chain; chain.prepare (fs);
+    DynMeasure dm; dm.prepare (fs); dm.setBand (spec.items[0].freq, spec.items[0].q);
+    juce::AudioBuffer<float> buf (2, blk), clean (2, blk);
+    std::vector<float> act (blk), mc (blk), mp (blk);
+    float g = 0.0f;
+    for (int b = 0; b < (int) (seconds * fs / blk); ++b)
+    {
+        float L[4], R[4];
+        for (int i = 0; i < blk; ++i) { demo.getSampleFrame (i, L, R); buf.setSample (0, i, 0.7f * (L[0] + L[1] + L[2] + L[3])); buf.setSample (1, i, 0.7f * (R[0] + R[1] + R[2] + R[3])); }
+        demo.advance (blk);
+        clean.makeCopyOf (buf);
+        dirt.process (buf, nullptr, act.data());
+        chain.process (buf, p);
+        g = std::max (g, chain.gainReduction (0));
+        for (int i = 0; i < blk; ++i) { mc[(size_t) i] = 0.5f * (clean.getSample (0, i) + clean.getSample (1, i)); mp[(size_t) i] = 0.5f * (buf.getSample (0, i) + buf.getSample (1, i)); }
+        dm.process (mc.data(), mp.data(), act.data(), blk);
+    }
+    if (grMax) *grMax = g;
+    return dm.read();
+}
+
 static void noiseReport (const char* name)
 {
     std::printf ("  %-40s reduction=%5.1f dB  damage=%4.2f dB @%5.0fHz  boost=%4.2f\n", name, lastNoise.reductionDb, lastNoise.damageDb, lastNoise.damageFreq, lastNoise.boostDb);
@@ -60,8 +86,50 @@ static void report (const char* name, const ScoreResult& r)
                  name, (int) r.valid, r.analysedSeconds, r.beforeScore, r.score, r.residualDb, r.overDb);
 }
 
+static void dynCalib()
+{
+    // ===== Dynamic missions calibration =====
+    std::printf ("\n== dynamic missions ==\n");
+    for (const char* code : { "3-1", "3-2", "3-3" })
+    {
+        int mi = 0; for (int i = 0; i < (int) missions().size(); ++i) if (juce::String (missions()[(size_t) i].code) == code) mi = i;
+        for (uint32_t seed = 1; seed <= 2; ++seed)
+        {
+            auto sp = makeMissionDirt (mi, seed);
+            const auto& it = sp.items[0];
+            std::printf (" %s seed%u: %.0f Hz +%.1f dB Q%.1f\n", code, seed, it.freq, it.gainDb, it.q);
+            for (int var : { 0, 2 })
+            {
+                ChainParams none;
+                auto r0 = runDyn (sp, none, var, 10.0);
+                std::printf ("   var%d untouched            loud rms %4.1f mean %+5.1f | quiet rms %4.1f mean %+5.1f  (n %d/%d)\n", var, r0.loudRms, r0.loudMean, r0.quietRms, r0.quietMean, r0.nLoud, r0.nQuiet);
+                for (float frac : { 0.5f, 1.0f })
+                {
+                    ChainParams st; st.bOn[0] = true; st.bFreq[0] = it.freq; st.bQ[0] = it.q; st.bGain[0] = -it.gainDb * frac;
+                    auto r1 = runDyn (sp, st, var, 10.0);
+                    std::printf ("   var%d static bell %3.0f%%      loud rms %4.1f mean %+5.1f | quiet rms %4.1f mean %+5.1f\n", var, frac * 100, r1.loudRms, r1.loudMean, r1.quietRms, r1.quietMean);
+                }
+                float best = 1e9f, bestThr = 0;
+                DynMeasure::Result bestR;
+                for (float ratio : { 4.0f, 10.0f }) for (float thr = -50.0f; thr <= -5.0f; thr += 3.0f)
+                {
+                    ChainParams dy; auto& d = dy.dyn[0];
+                    d.on = true; d.type = it.category == 4 ? 1 : 0; d.freq = it.category == 4 ? it.freq * 0.7f : it.freq; d.q = it.q; d.thrDb = thr; d.ratio = ratio; d.rangeDb = it.gainDb + 1.0f;
+                    d.atkMs = it.category == 5 ? 15.0f : 2.0f; d.relMs = it.category == 5 ? 150.0f : 80.0f;
+                    auto r2 = runDyn (sp, dy, var, 10.0);
+                    const float cost = r2.loudRms + r2.quietRms * 2.0f;
+                    if (cost < best) { best = cost; bestThr = thr; bestR = r2; }
+                }
+                std::printf ("   var%d dynamic best thr %5.1f  loud rms %4.1f mean %+5.1f | quiet rms %4.1f mean %+5.1f\n", var, bestThr, bestR.loudRms, bestR.loudMean, bestR.quietRms, bestR.quietMean);
+            }
+        }
+    }
+
+}
+
 int main()
 {
+    if (std::getenv ("CL_DYN")) { dynCalib(); return 0; }
     int fails = 0;
     auto expect = [&] (bool ok, const char* what) { if (! ok) { std::printf ("  FAIL: %s\n", what); ++fails; } };
 
@@ -173,6 +241,8 @@ int main()
         for (int sl : { 1, 2, 3 }) for (float k : { 0.7f, 0.85f, 1.0f })
         { ChainParams l2; l2.lpfOn = true; l2.lpfSlope = sl; l2.lpfFreq = sp.items[0].freq * k; run (sp, l2, 0, 6.0); char nm[64]; std::snprintf (nm, sizeof nm, "LPF %d @ %.0f", 6 << sl, l2.lpfFreq); noiseReport (nm); }
     }
+
+    dynCalib();
 
     // ===== Meter quiz verification: clean vs dirty deltas =====
     std::printf ("\n== meter deltas (Dirty - Clean) ==\n");

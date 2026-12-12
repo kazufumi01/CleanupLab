@@ -4,6 +4,7 @@
 #include <array>
 #include <cmath>
 #include <complex>
+#include <atomic>
 
 namespace cl
 {
@@ -46,6 +47,29 @@ inline Coeffs firstOrderPass (double fs, double f, bool highPass)
     if (highPass) { k.b0 = 1.0 / a0; k.b1 = -1.0 / a0; }
     else          { k.b0 = K / a0;   k.b1 = K / a0; }
     k.b2 = 0.0; k.a1 = (K - 1.0) / a0; k.a2 = 0.0;
+    return k;
+}
+
+inline Coeffs rbjBandPass (double fs, double f, double q)   // constant 0 dB peak gain
+{
+    const double w = 2.0 * kPi * juce::jlimit (5.0, fs * 0.49, f) / fs;
+    const double al = std::sin (w) / (2.0 * q), c = std::cos (w), a0 = 1.0 + al;
+    Coeffs k; k.b0 = al / a0; k.b1 = 0.0; k.b2 = -al / a0; k.a1 = (-2.0 * c) / a0; k.a2 = (1.0 - al) / a0;
+    return k;
+}
+
+inline Coeffs rbjHighShelf (double fs, double f, double gainDb)   // S = 1
+{
+    const double A = std::pow (10.0, gainDb / 40.0);
+    const double w = 2.0 * kPi * juce::jlimit (5.0, fs * 0.49, f) / fs;
+    const double c = std::cos (w), al = std::sin (w) / 2.0 * std::sqrt (2.0), sq = 2.0 * std::sqrt (A) * al;
+    const double a0 = (A + 1) - (A - 1) * c + sq;
+    Coeffs k;
+    k.b0 = A * ((A + 1) + (A - 1) * c + sq) / a0;
+    k.b1 = -2.0 * A * ((A - 1) + (A + 1) * c) / a0;
+    k.b2 = A * ((A + 1) + (A - 1) * c - sq) / a0;
+    k.a1 = 2.0 * ((A - 1) - (A + 1) * c) / a0;
+    k.a2 = ((A + 1) - (A - 1) * c - sq) / a0;
     return k;
 }
 
@@ -122,13 +146,13 @@ struct PassFilter
 
 //==============================================================================
 // Dirt (the problems injected into the clean signal)
-enum class DirtType : int { None = 0, Rumble, Hiss, Peak, Hum };
+enum class DirtType : int { None = 0, Rumble, Hiss, Peak, Hum, DynPeak };
 
 struct DirtItem
 {
     DirtType type = DirtType::None;
     float freq = 1000.0f;   // Rumble: upper edge / Hiss: lower edge / Peak: centre / Hum: fundamental (50 or 60)
-    float gainDb = 0.0f;    // Peak: boost dB / noises & hum: level relative to programme RMS (dB)
+    float gainDb = 0.0f;    // Peak/DynPeak: (max) boost dB / noises & hum: level relative to programme RMS (dB)
     float q = 1.0f;         // Peak: Q / Hum: number of harmonics
     int category = 0;       // Peak category: 0 mud, 1 boxy, 2 nasal, 3 harsh
 };
@@ -154,6 +178,8 @@ public:
         env = 0.0;
         for (auto& p : peaks) p.reset();
         for (auto& f : noiseFilt) f.reset();
+        for (auto& b : dynSc) b.reset();
+        dynEnv.fill (0.0); dynSlowDb.fill (-60.0); dynAct.fill (0.0f);
         humPhase = 0.0;
         apply (spec);
     }
@@ -165,6 +191,7 @@ public:
         {
             const auto& it = spec.items[(size_t) i];
             if (it.type == DirtType::Peak) peaks[(size_t) i].k = rbjPeak (fs, it.freq, it.q, it.gainDb);
+            else if (it.type == DirtType::DynPeak) { peaks[(size_t) i].k = rbjPeak (fs, it.freq, it.q, 0.0); dynSc[(size_t) i].k = rbjBandPass (fs, it.freq, std::max (1.0f, it.q)); }
             else if (it.type == DirtType::Rumble) { noiseFilt[(size_t) i].set (fs, it.freq, 3, false); noiseNorm[(size_t) i] = 1.0f / (float) std::sqrt (2.0 * it.freq / fs); }
             else if (it.type == DirtType::Hiss)   { noiseFilt[(size_t) i].set (fs, it.freq, 1, true);  noiseNorm[(size_t) i] = 1.0f / (float) std::sqrt (std::max (0.05, 1.0 - 2.0 * it.freq / fs)); }
         }
@@ -174,11 +201,37 @@ public:
 
     /** In-place: buf holds the clean signal on entry, the dirty signal on exit.
         If noiseOut is given, the additive part (noise + hum) alone is written there (for measuring its reduction). */
-    void process (juce::AudioBuffer<float>& buf, juce::AudioBuffer<float>* noiseOut = nullptr)
+    void process (juce::AudioBuffer<float>& buf, juce::AudioBuffer<float>* noiseOut = nullptr, float* activityOut = nullptr)
     {
         const int nCh = std::min (2, buf.getNumChannels()), n = buf.getNumSamples();
+        const double atk = 1.0 - std::exp (-1.0 / (0.003 * fs)), rel = 1.0 - std::exp (-1.0 / (0.08 * fs));
+        const double slow = 1.0 - std::exp (-1.0 / (2.0 * fs));
         for (int i = 0; i < n; ++i)
         {
+            // dynamic problems: a boost that only appears when its band gets louder than usual
+            float actMax = 0.0f;
+            {
+                double m = 0.0;
+                for (int c = 0; c < nCh; ++c) m += buf.getSample (c, i);
+                m /= std::max (1, nCh);
+                for (int d = 0; d < kMaxDirt; ++d)
+                {
+                    const auto& it = spec.items[(size_t) d];
+                    if (it.type != DirtType::DynPeak) continue;
+                    const double a = std::abs ((double) dynSc[(size_t) d].process (0, (float) m));
+                    auto& e = dynEnv[(size_t) d];
+                    e += (a > e ? atk : rel) * (a - e);
+                    const double eDb = 20.0 * std::log10 (e + 1.0e-9);
+                    if (eDb > -70.0) dynSlowDb[(size_t) d] += slow * (eDb - dynSlowDb[(size_t) d]);
+                    const float act = (float) juce::jlimit (0.0, 1.0, (eDb - dynSlowDb[(size_t) d] - 3.0) / 6.0);
+                    dynAct[(size_t) d] = act;
+                    actMax = std::max (actMax, act);
+                    if ((dynCount & 15) == 0) peaks[(size_t) d].k = rbjPeak (fs, it.freq, it.q, it.gainDb * act);
+                }
+                ++dynCount;
+                if (activityOut != nullptr) activityOut[i] = actMax;
+            }
+
             // programme level follower (mono power)
             double p = 0.0;
             for (int c = 0; c < nCh; ++c) { const double v = buf.getSample (c, i); p += v * v; }
@@ -223,7 +276,7 @@ public:
             {
                 float v = buf.getSample (c, i);
                 for (int d = 0; d < kMaxDirt; ++d)
-                    if (spec.items[(size_t) d].type == DirtType::Peak) v = peaks[(size_t) d].process (c, v);
+                    if (spec.items[(size_t) d].type == DirtType::Peak || spec.items[(size_t) d].type == DirtType::DynPeak) v = peaks[(size_t) d].process (c, v);
                 buf.setSample (c, i, v + add[c]);
                 if (noiseOut != nullptr) noiseOut->setSample (c, i, add[c]);
             }
@@ -236,6 +289,10 @@ private:
     std::array<Biquad, kMaxDirt> peaks;
     std::array<PassFilter, kMaxDirt> noiseFilt;
     std::array<float, kMaxDirt> noiseNorm { 1, 1, 1, 1 };
+    std::array<Biquad, kMaxDirt> dynSc;
+    std::array<double, kMaxDirt> dynEnv {}, dynSlowDb {};
+    std::array<float, kMaxDirt> dynAct {};
+    uint32_t dynCount = 0;
     juce::Random rng { 0x5eed };
 };
 
@@ -290,7 +347,10 @@ struct ChainParams
     std::array<float, kNumBands> bFreq { 80.0f, 250.0f, 700.0f, 1500.0f, 3500.0f, 8000.0f };
     std::array<float, kNumBands> bGain {};
     std::array<float, kNumBands> bQ { 1, 1, 1, 1, 1, 1 };
+    struct Dyn { bool on = false; int type = 0; float freq = 3000.0f, q = 2.0f, thrDb = -30.0f, ratio = 4.0f, rangeDb = 12.0f, atkMs = 5.0f, relMs = 80.0f; };
+    std::array<Dyn, 2> dyn {};   // type 0: bell, 1: high shelf (de-esser)
 };
+static constexpr int kNumDyn = 2;
 
 /** The user's cleanup chain: HPF → 6 bells → LPF. Coefficients follow smoothed parameters every 32 samples. */
 class CleanChain
@@ -301,41 +361,79 @@ public:
         fs = sampleRate;
         cur = {}; first = true;
         hpf.reset(); lpf.reset(); for (auto& b : bells) b.reset();
+        for (auto& b : dynEq) b.reset();
+        for (auto& b : dynSc) b.reset();
+        dynEnv.fill (0.0); dynGr.fill (0.0f);
+        for (auto& g : grOut) g.store (0.0f);
     }
 
+    /** HPF → 6 bells → 2 dynamic bands → LPF. */
     void process (juce::AudioBuffer<float>& buf, const ChainParams& target)
     {
         const int nCh = std::min (2, buf.getNumChannels()), n = buf.getNumSamples();
         if (first) { cur = target; first = false; updateCoeffs(); }
+        std::array<float, kNumDyn> grBlockMax {};
         for (int start = 0; start < n; start += kSub)
         {
             smoothToward (target);
             updateCoeffs();
             const int len = std::min (kSub, n - start);
-            for (int c = 0; c < nCh; ++c)
+            for (int i = 0; i < len; ++i)
             {
-                float* d = buf.getWritePointer (c, start);
-                for (int i = 0; i < len; ++i)
+                float v[2] { 0.0f, 0.0f };
+                for (int c = 0; c < nCh; ++c)
                 {
-                    float v = d[i];
-                    if (cur.hpfOn) v = hpf.process (c, v);
-                    for (int b = 0; b < kNumBands; ++b) if (cur.bOn[(size_t) b]) v = bells[(size_t) b].process (c, v);
-                    if (cur.lpfOn) v = lpf.process (c, v);
-                    d[i] = v;
+                    float x = buf.getSample (c, start + i);
+                    if (cur.hpfOn) x = hpf.process (c, x);
+                    for (int b = 0; b < kNumBands; ++b) if (cur.bOn[(size_t) b]) x = bells[(size_t) b].process (c, x);
+                    v[c] = x;
+                }
+                for (int k = 0; k < kNumDyn; ++k)
+                {
+                    const auto& d = cur.dyn[(size_t) k];
+                    if (! d.on) continue;
+                    double sc = 0.0;
+                    for (int c = 0; c < nCh; ++c) sc = std::max (sc, (double) std::abs (dynSc[(size_t) k].process (c, v[c])));
+                    auto& e = dynEnv[(size_t) k];
+                    const double coef = sc > e ? atkCoef[(size_t) k] : relCoef[(size_t) k];
+                    e += coef * (sc - e);
+                    const double lvl = 20.0 * std::log10 (e + 1.0e-9);
+                    const double over = lvl - d.thrDb;
+                    dynGr[(size_t) k] = over > 0.0 ? (float) std::min ((double) d.rangeDb, over * (1.0 - 1.0 / std::max (1.0f, d.ratio))) : 0.0f;
+                    grBlockMax[(size_t) k] = std::max (grBlockMax[(size_t) k], dynGr[(size_t) k]);
+                    for (int c = 0; c < nCh; ++c) v[c] = dynEq[(size_t) k].process (c, v[c]);
+                }
+                for (int c = 0; c < nCh; ++c)
+                {
+                    float x = v[c];
+                    if (cur.lpfOn) x = lpf.process (c, x);
+                    buf.setSample (c, start + i, x);
                 }
             }
         }
+        for (int k = 0; k < kNumDyn; ++k) grOut[(size_t) k].store (cur.dyn[(size_t) k].on ? grBlockMax[(size_t) k] : 0.0f);
     }
 
-    /** Linear magnitude of a whole chain setting (for the UI curve). */
-    static double magnitudeAt (const ChainParams& p, double fs, double f)
+    /** Current gain reduction of each dynamic band (dB, positive = cut). */
+    float gainReduction (int k) const { return grOut[(size_t) juce::jlimit (0, kNumDyn - 1, k)].load(); }
+
+    /** Linear magnitude of a whole chain setting (for the UI curve). gr: current dynamic cuts (dB). */
+    static double magnitudeAt (const ChainParams& p, double fs, double f, const float* gr = nullptr)
     {
         double m = 1.0;
         if (p.hpfOn) m *= PassFilter::magnitudeAt (fs, p.hpfFreq, p.hpfSlope, true, f);
         if (p.lpfOn) m *= PassFilter::magnitudeAt (fs, p.lpfFreq, p.lpfSlope, false, f);
         for (int b = 0; b < kNumBands; ++b)
             if (p.bOn[(size_t) b]) m *= magnitude (rbjPeak (fs, p.bFreq[(size_t) b], p.bQ[(size_t) b], p.bGain[(size_t) b]), fs, f);
+        if (gr != nullptr)
+            for (int k = 0; k < kNumDyn; ++k)
+                if (p.dyn[(size_t) k].on && gr[k] > 0.01f) m *= magnitude (dynCoeffs (p.dyn[(size_t) k], fs, -gr[k]), fs, f);
         return m;
+    }
+
+    static Coeffs dynCoeffs (const ChainParams::Dyn& d, double fs, double gainDb)
+    {
+        return d.type == 1 ? rbjHighShelf (fs, d.freq, gainDb) : rbjPeak (fs, d.freq, d.q, gainDb);
     }
 
 private:
@@ -358,6 +456,14 @@ private:
             approachLog (cur.bQ[b], t.bQ[b], a);
             approachLin (cur.bGain[b], t.bGain[b], a);
         }
+        for (size_t k = 0; k < (size_t) kNumDyn; ++k)
+        {
+            if (t.dyn[k].on && ! cur.dyn[k].on) { dynEq[k].reset(); dynSc[k].reset(); dynEnv[k] = 0.0; }
+            const float f = cur.dyn[k].freq;
+            cur.dyn[k] = t.dyn[k];
+            cur.dyn[k].freq = f > 0.0f ? f : t.dyn[k].freq;
+            approachLog (cur.dyn[k].freq, t.dyn[k].freq, a);
+        }
     }
 
     void updateCoeffs()
@@ -366,6 +472,15 @@ private:
         if (cur.lpfOn) lpf.set (fs, cur.lpfFreq, cur.lpfSlope, false);
         for (size_t b = 0; b < (size_t) kNumBands; ++b)
             if (cur.bOn[b]) bells[b].k = rbjPeak (fs, cur.bFreq[b], cur.bQ[b], cur.bGain[b]);
+        for (size_t k = 0; k < (size_t) kNumDyn; ++k)
+        {
+            const auto& d = cur.dyn[k];
+            if (! d.on) continue;
+            dynSc[k].k = d.type == 1 ? rbjPass (fs, d.freq, 0.70710678, true) : rbjBandPass (fs, d.freq, d.q);
+            dynEq[k].k = dynCoeffs (d, fs, -dynGr[k]);
+            atkCoef[k] = 1.0 - std::exp (-1.0 / (std::max (0.1f, d.atkMs) * 0.001 * fs));
+            relCoef[k] = 1.0 - std::exp (-1.0 / (std::max (1.0f, d.relMs) * 0.001 * fs));
+        }
     }
 
     double fs = 48000.0;
@@ -373,5 +488,63 @@ private:
     bool first = true;
     PassFilter hpf, lpf;
     std::array<Biquad, kNumBands> bells;
+    std::array<Biquad, kNumDyn> dynEq, dynSc;
+    std::array<double, kNumDyn> dynEnv {}, atkCoef { 0.1, 0.1 }, relCoef { 0.01, 0.01 };
+    std::array<float, kNumDyn> dynGr {};
+    std::array<std::atomic<float>, kNumDyn> grOut {};
+};
+
+//==============================================================================
+/** Measures dynamic problems in their band, separately where the problem is active and where it is not.
+    Audio thread writes; message thread reads (atomics). */
+class DynMeasure
+{
+public:
+    void prepare (double sampleRate) { fs = sampleRate; blockLen = std::max (64, (int) std::round (fs * 0.02)); requestReset(); }
+    void setBand (float freq, float q) { bandF = freq; bandQ = std::max (1.0f, q); bandChanged = true; }
+    void requestReset() { resetFlag = true; }
+
+    void process (const float* clean, const float* proc, const float* activity, int n)
+    {
+        if (resetFlag.exchange (false)) { for (auto* a : { &actN, &actSq, &actSum, &quietN, &quietSq, &quietSum }) a->store (0.0); bc.reset(); bp.reset(); eC = eP = aSum = 0.0; cnt = 0; }
+        if (bandChanged.exchange (false)) { bc.k = bp.k = rbjBandPass (fs, bandF, bandQ); }
+        for (int i = 0; i < n; ++i)
+        {
+            const double c = bc.process (0, clean[i]), p = bp.process (0, proc[i]);
+            eC += c * c; eP += p * p; aSum += activity[i];
+            if (++cnt >= blockLen)
+            {
+                const double act = aSum / cnt;
+                if (eC / cnt > 1.0e-9)
+                {
+                    const double e = 10.0 * std::log10 ((eP + 1.0e-12) / (eC + 1.0e-12));
+                    if (act > 0.5)       { add (actN, 1.0); add (actSq, e * e); add (actSum, e); }
+                    else if (act < 0.05) { add (quietN, 1.0); add (quietSq, e * e); add (quietSum, e); }
+                }
+                eC = eP = aSum = 0.0; cnt = 0;
+            }
+        }
+    }
+
+    struct Result { bool valid = false; float loudRms = 0, loudMean = 0, quietRms = 0, quietMean = 0; int nLoud = 0, nQuiet = 0; };
+    Result read() const
+    {
+        Result r;
+        r.nLoud = (int) actN.load(); r.nQuiet = (int) quietN.load();
+        if (r.nLoud > 0)  { r.loudRms = (float) std::sqrt (actSq.load() / r.nLoud); r.loudMean = (float) (actSum.load() / r.nLoud); }
+        if (r.nQuiet > 0) { r.quietRms = (float) std::sqrt (quietSq.load() / r.nQuiet); r.quietMean = (float) (quietSum.load() / r.nQuiet); }
+        r.valid = r.nLoud >= 20 && r.nQuiet >= 20;   // ≥ 0.4 s of each
+        return r;
+    }
+
+private:
+    static void add (std::atomic<double>& a, double v) { a.store (a.load() + v); } // single writer
+    double fs = 48000.0;
+    int blockLen = 960, cnt = 0;
+    float bandF = 1000.0f, bandQ = 2.0f;
+    Biquad bc, bp;
+    double eC = 0, eP = 0, aSum = 0;
+    std::atomic<bool> resetFlag { true }, bandChanged { true };
+    std::atomic<double> actN { 0 }, actSq { 0 }, actSum { 0 }, quietN { 0 }, quietSq { 0 }, quietSum { 0 };
 };
 } // namespace cl

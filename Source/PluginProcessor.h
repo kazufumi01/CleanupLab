@@ -20,9 +20,11 @@ static const char* lpfFreq  = "lpfFreq";
 static const char* lpfSlope = "lpfSlope";
 static const char* outGain  = "outGain";
 static const char* vuRef    = "vuRef";     // 0VU = 0:-18, 1:-14, 2:-20 dBFS (sine)
+// dynamic bands: d1On, d1Type, d1Freq, d1Q, d1Thr, d1Ratio, d1Range, d1Atk, d1Rel (and d2…) — appended after vuRef
 }
 
 inline juce::String bandId (int b, const char* what) { return "b" + juce::String (b + 1) + what; } // b1On, b1Freq, b1Gain, b1Q
+inline juce::String dynId (int k, const char* what) { return "d" + juce::String (k + 1) + what; }
 
 struct MissionResult
 {
@@ -31,6 +33,7 @@ struct MissionResult
     float analysedSeconds = 0.0f;
     cl::Analyzer::NoiseResult noise;
     cl::ScoreResult match;
+    cl::DynMeasure::Result dyn;
 };
 
 struct AnswerSlot
@@ -38,6 +41,7 @@ struct AnswerSlot
     bool saved = false;
     cl::ChainParams params;
     cl::Analyzer::NoiseResult noise;
+    cl::DynMeasure::Result dyn;
 };
 
 class CleanupProcessor : public juce::AudioProcessor, private juce::Timer
@@ -83,6 +87,7 @@ public:
     cl::ChainParams readChainParams() const;   // parameters with the mission's tool limits applied
     const cl::Analyzer& getAnalyzer() const { return analyzer; }
     cl::MeterBank& getMeters() { return meters; }
+    float getGainReduction (int k) const { return chain.gainReduction (k); }
     double vuRefDb() const { static const double v[3] { -18.0, -14.0, -20.0 }; return v[juce::jlimit (0, 2, (int) apvts.getRawParameterValue (pid::vuRef)->load())]; }
     double getSampleRateSafe() const { return sr; }
 
@@ -109,6 +114,7 @@ private:
     cl::CleanChain chain, chainNoise, chainClean;
     cl::Analyzer analyzer;
     cl::MeterBank meters;
+    cl::DynMeasure dynMeasure;
     MissionResult result;
     StemSynth demo;
 
@@ -122,11 +128,12 @@ private:
 
     // tool limits for the audio thread
     std::atomic<bool> allowHpf { true }, allowLpf { true };
-    std::atomic<int> allowBands { cl::kNumBands }, lockSlope { -1 };
+    std::atomic<int> allowBands { cl::kNumBands }, lockSlope { -1 }, allowDyn { cl::kNumDyn }, lockDynType { -1 };
     std::atomic<float> lockQ { 0.0f };
 
     juce::AudioBuffer<float> cleanBuf, dirtyBuf, noiseBuf, noiseOutBuf, cleanOutBuf;
     std::array<std::vector<float>, cl::kNumSig> mono;
+    std::vector<float> activity;
     juce::SmoothedValue<float> outSmooth;
     int lastDemoVar = -1;
 

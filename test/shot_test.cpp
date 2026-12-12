@@ -24,7 +24,7 @@ static void shot (CleanupProcessor& proc, const juce::File& dir, const juce::Str
     juce::File f = dir.getChildFile (name + ".png"); f.deleteFile();
     juce::FileOutputStream os (f); juce::PNGImageFormat png; png.writeImageToStream (img, os);
     const auto& r = proc.getResult();
-    std::printf ("%-22s mission %s valid=%d pass=%d score=%.1f red=%.1f dmg=%.2f\n", name.toRawUTF8(), proc.mission().code, (int) r.valid, (int) r.pass, r.score, r.noise.reductionDb, r.noise.damageDb);
+    std::printf ("%-22s mission %s valid=%d pass=%d score=%.1f red=%.1f dmg=%.2f loud=%.2f quiet=%.2f\n", name.toRawUTF8(), proc.mission().code, (int) r.valid, (int) r.pass, r.score, r.noise.reductionDb, r.noise.damageDb, r.dyn.loudRms, r.dyn.quietRms);
 }
 
 static int idx (const char* code) { const auto& m = cl::missions(); for (int i = 0; i < (int) m.size(); ++i) if (juce::String (m[(size_t) i].code) == code) return i; return 0; }
@@ -82,5 +82,26 @@ int main (int argc, char** argv)
     set (pid::hpfFreq, proc.getChallenge().items[0].freq * 1.3f); set (pid::hpfSlope, 3.0f);
     set (pid::monitor, 2.0f);
     runAudio (proc, 5.0); shot (proc, dir, "m01_answered");
+    // 3-1: dynamic EQ
+    proc.setMission (idx ("3-1"));
+    { const auto& it = proc.getChallenge().items[0];
+      set (dynId (0, "Freq"), it.freq); set (dynId (0, "Q"), it.q); set (dynId (0, "Thr"), -29.0f); set (dynId (0, "Range"), it.gainDb + 1.0f); set (dynId (0, "Atk"), 2.0f); }
+    runAudio (proc, 6.0); shot (proc, dir, "m31_dyn");
+    // 3-4: static vs dynamic
+    proc.setMission (idx ("3-4"));
+    { const auto& it = proc.getChallenge().items[0];
+      set (bandId (0, "Freq"), it.freq); set (bandId (0, "Q"), it.q); set (bandId (0, "Gain"), -it.gainDb * 0.6f);
+      runAudio (proc, 5.0); proc.saveSlot();
+      proc.chooseMethod (1);
+      set (dynId (0, "Freq"), it.freq); set (dynId (0, "Q"), it.q); set (dynId (0, "Thr"), -29.0f); set (dynId (0, "Range"), it.gainDb + 1.0f); set (dynId (0, "Atk"), 2.0f);
+      runAudio (proc, 5.0); proc.saveSlot();
+      proc.chooseMethod (2);
+      set (bandId (0, "Freq"), it.freq); set (bandId (0, "Q"), it.q); set (bandId (0, "Gain"), -2.0f);
+      set (dynId (0, "Freq"), it.freq); set (dynId (0, "Q"), it.q); set (dynId (0, "Thr"), -29.0f); set (dynId (0, "Range"), it.gainDb - 1.0f); set (dynId (0, "Atk"), 2.0f);
+      runAudio (proc, 5.0); proc.saveSlot(); }
+    runAudio (proc, 1.0); shot (proc, dir, "m34_compare");
+    // free practice: tabs
+    proc.setMission (idx ("4-2"));
+    runAudio (proc, 3.0); shot (proc, dir, "m42_free");
     return 0;
 }
