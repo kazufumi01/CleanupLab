@@ -98,10 +98,21 @@ static GateMeasure::Result runGate (const DirtSpec& spec, const ChainParams& p, 
     juce::AudioBuffer<float> buf (2, blk), clean (2, blk), dirty (2, blk);
     std::vector<float> mc (blk), md (blk), mp (blk);
     const int st = spec.items[0].category;
+    // same level calibration as the plugin: stem at −18 dBFS gated RMS
+    float g = 1.0f;
+    {
+        float L[4], R[4]; double sum = 0, be = 0; long long cnt = 0; const int bl = (int) (fs * 0.05);
+        for (int i = 0; i < (int) (fs * 8.0); ++i)
+        {
+            demo.getSampleFrame (i, L, R); be += 0.5 * ((double) L[st] * L[st] + (double) R[st] * R[st]);
+            if ((i + 1) % bl == 0) { const double ms = be / bl; if (ms > 1e-7) { sum += ms; ++cnt; } be = 0; }
+        }
+        g = juce::Decibels::decibelsToGain ((float) (-18.0 - 10.0 * std::log10 (sum / std::max (1LL, cnt))));
+    }
     for (int b = 0; b < (int) (seconds * fs / blk); ++b)
     {
         float L[4], R[4];
-        for (int i = 0; i < blk; ++i) { demo.getSampleFrame (i, L, R); buf.setSample (0, i, L[st]); buf.setSample (1, i, R[st]); }
+        for (int i = 0; i < blk; ++i) { demo.getSampleFrame (i, L, R); buf.setSample (0, i, g * L[st]); buf.setSample (1, i, g * R[st]); }
         demo.advance (blk);
         clean.makeCopyOf (buf); dirt.process (buf); dirty.makeCopyOf (buf);
         chain.process (buf, p);
@@ -130,7 +141,7 @@ static void gateCalib()
                 for (float ratio : { 20.0f, 3.0f })
                 {
                     float best = -1; char bestCfg[96] = "none"; float bh = 0, bt = 0;
-                    for (float thr = -36.0f; thr <= -20.0f; thr += 2.0f)
+                    for (float thr = -50.0f; thr <= -26.0f; thr += 2.0f)
                         for (float rel : { 100.0f, 250.0f, 500.0f })
                             for (float hold : { 20.0f, 60.0f })
                             {

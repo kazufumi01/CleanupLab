@@ -85,6 +85,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout CleanupProcessor::createLayo
     l.add (std::make_unique<AudioParameterFloat> (ParameterID { "gAtk", 1 },   "Gate Attack", logRange (0.05f, 50.0f), 1.0f, ms));
     l.add (std::make_unique<AudioParameterFloat> (ParameterID { "gHold", 1 },  "Gate Hold", NormalisableRange<float> (0.0f, 200.0f, 0.1f), 20.0f, ms));
     l.add (std::make_unique<AudioParameterFloat> (ParameterID { "gRel", 1 },   "Gate Release", logRange (5.0f, 1000.0f), 100.0f, ms));
+    l.add (std::make_unique<AudioParameterFloat> (ParameterID { pid::inTrim, 1 }, "Input Trim", NormalisableRange<float> (-30.0f, 30.0f, 0.1f), 0.0f, db));
     return l;
 }
 
@@ -101,6 +102,7 @@ void CleanupProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     dirt.prepare (sr);
     chain.prepare (sr); chainNoise.prepare (sr); chainClean.prepare (sr);
     demo.prepare (sr);
+    calibrateDemoLevels();
     analyzer.setSampleRate (sr);
     meters.prepare (sr);
     dynMeasure.prepare (sr);
@@ -165,22 +167,54 @@ void CleanupProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
     // 1) Source → clean x
     const int src = (int) apvts.getRawParameterValue (pid::source)->load();
     const bool useDemo = src == 1;
-    if (src == 2) { samples.render (buffer, nCh, n); if (lastDemoVar != -2) { lastDemoVar = -2; analyzerResetPending = true; } }
+    const bool play = playing.load();
+    if (restartSource.exchange (false)) { demo.resetPosition(); samples.restart(); }
+    if (src == 2) { if (play) samples.render (buffer, nCh, n); else buffer.clear(); if (lastDemoVar != -2) { lastDemoVar = -2; analyzerResetPending = true; } }
+    if (src == 0)
+    {
+        // input level: optional calibration (≈3 s of gated RMS, before the trim), then the trim
+        if (calibRequested.exchange (false)) { calibRunning = true; calibSum = 0.0; calibBlocks = 0; calibSamples = 0; calibBlockPos = 0; calibBlockE = 0.0; }
+        if (calibRunning.load())
+        {
+            const int blk = (int) (sr * 0.05);
+            for (int i = 0; i < n; ++i)
+            {
+                double e = 0.0;
+                for (int c = 0; c < nCh; ++c) { const double v = buffer.getSample (c, i); e += v * v; }
+                calibBlockE += e / nCh;
+                if (++calibBlockPos >= blk)
+                {
+                    const double ms = calibBlockE / blk;
+                    if (ms > 1.0e-7) { calibSum += ms; ++calibBlocks; }
+                    calibBlockPos = 0; calibBlockE = 0.0;
+                }
+            }
+            calibSamples += n;
+            if (calibSamples > (int) (sr * 3.0))
+            {
+                calibRunning = false;
+                calibResultDb = calibBlocks > 0 ? (float) (10.0 * std::log10 (calibSum / (double) calibBlocks)) : -200.0f;
+                calibDone = true;
+            }
+        }
+        buffer.applyGain (juce::Decibels::decibelsToGain (apvts.getRawParameterValue (pid::inTrim)->load()));
+    }
     const int dv = (int) apvts.getRawParameterValue (pid::demoVar)->load();
     if (useDemo)
     {
         if (dv != lastDemoVar) { demo.setVariation (dv); demo.resetPosition(); lastDemoVar = dv; analyzerResetPending = true; }
         float L[4], R[4];
+        const int st = demoStem.load();
+        const float dg = play ? demoGain[(size_t) juce::jlimit (0, StemSynth::kNumVariations - 1, dv)][(size_t) (st + 1)] : 0.0f;
         for (int i = 0; i < n; ++i)
         {
             demo.getSampleFrame (i, L, R);
-            const int st = demoStem.load();
-            const float l = st >= 0 ? L[st] : 0.7f * (L[0] + L[1] + L[2] + L[3]);
-            const float r = st >= 0 ? R[st] : 0.7f * (R[0] + R[1] + R[2] + R[3]);
+            const float l = dg * (st >= 0 ? L[st] : 0.7f * (L[0] + L[1] + L[2] + L[3]));
+            const float r = dg * (st >= 0 ? R[st] : 0.7f * (R[0] + R[1] + R[2] + R[3]));
             if (nCh == 1) buffer.setSample (0, i, 0.5f * (l + r));
             else { buffer.setSample (0, i, l); buffer.setSample (1, i, r); }
         }
-        demo.advance (n);
+        if (play) demo.advance (n);
     }
     else if (src == 0 && lastDemoVar != -1) { lastDemoVar = -1; analyzerResetPending = true; }
 
@@ -241,12 +275,55 @@ void CleanupProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
 }
 
 //==============================================================================
+void CleanupProcessor::calibrateDemoLevels()
+{
+    // measure every variation (mix and each stem) once and store the gain that puts it at −18 dBFS RMS (≈ 0 VU)
+    const int blk = (int) (sr * 0.05), len = (int) (sr * 8.0);
+    float L[4], R[4];
+    for (int v = 0; v < StemSynth::kNumVariations; ++v)
+    {
+        demo.setVariation (v); demo.resetPosition();
+        std::array<double, 5> sum {}; std::array<long long, 5> cnt {}; std::array<double, 5> be {};
+        for (int i = 0; i < len; ++i)
+        {
+            demo.getSampleFrame (i, L, R);
+            const float mixL = 0.7f * (L[0] + L[1] + L[2] + L[3]), mixR = 0.7f * (R[0] + R[1] + R[2] + R[3]);
+            be[0] += 0.5 * ((double) mixL * mixL + (double) mixR * mixR);
+            for (int s = 0; s < 4; ++s) be[(size_t) s + 1] += 0.5 * ((double) L[s] * L[s] + (double) R[s] * R[s]);
+            if ((i + 1) % blk == 0)
+                for (size_t k = 0; k < 5; ++k)
+                {
+                    const double ms = be[k] / blk;
+                    if (ms > 1.0e-7) { sum[k] += ms; ++cnt[k]; }
+                    be[k] = 0.0;
+                }
+        }
+        for (size_t k = 0; k < 5; ++k)
+        {
+            const double rmsDb = cnt[k] > 0 ? 10.0 * std::log10 (sum[k] / (double) cnt[k]) : kRefRmsDb;
+            demoGain[(size_t) v][k] = juce::Decibels::decibelsToGain ((float) juce::jlimit (-30.0, 30.0, kRefRmsDb - rmsDb));
+        }
+    }
+    demo.setVariation (juce::jmax (0, lastDemoVar)); demo.resetPosition();
+}
+
 void CleanupProcessor::timerCallback()
 {
+    if (calibDone.exchange (false))
+    {
+        const float measured = calibResultDb.load();
+        if (measured > -100.0f)
+        {
+            const float cur = apvts.getRawParameterValue (pid::inTrim)->load();
+            juce::ignoreUnused (cur);   // measured before the trim → the new trim is absolute
+            setParam (pid::inTrim, juce::jlimit (-30.0f, 30.0f, kRefRmsDb - measured));
+            analyzerResetPending = true;
+        }
+    }
     if (loadSampleLater.exchange (false))
     {
         const juce::File f (uiState.getProperty ("sampleFile").toString());
-        if (f.existsAsFile()) samples.load (f, sr);
+        if (f.existsAsFile()) samples.load (f, sr, nullptr, kRefRmsDb);
     }
     pollAnalysis();
 }
@@ -275,7 +352,7 @@ void CleanupProcessor::markPassed (int idx)
 
 bool CleanupProcessor::loadSample (const juce::File& f)
 {
-    if (! samples.load (f, sr)) return false;
+    if (! samples.load (f, sr, nullptr, kRefRmsDb)) return false;
     uiState.setProperty ("sampleFile", f.getFullPathName(), nullptr);
     analyzerResetPending = true;
     return true;

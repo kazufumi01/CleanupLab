@@ -134,12 +134,12 @@ inline const std::vector<Mission>& missions()
           "キックの隙間に聞こえるかぶりノイズを、ゲートで消す。アタックは削らない", "Silence the bleed heard between kick hits with a gate, without dulling the attack",
           "① しきい値を上げていき、隙間で GR が深くなり、キックの瞬間だけ 0 に戻る位置へ ② Attack は速く（0.1〜1ms）③ Hold 20〜60ms・Release 100ms 前後で余韻を残す。素材は Demo のキック単体。",
           "1) Raise the threshold until GR goes deep in the gaps and returns to 0 only on the hits  2) fast attack (0.1–1 ms)  3) hold 20–60 ms, release ~100 ms to keep the decay. Demo plays the kick alone.",
-          0, 0, Goal::GateMatch, 15.0f, 1.0f, 3.0f, DirtKind::GateKick, MethodQ::None, 0, -1, true },
+          0, 0, Goal::GateMatch, 13.0f, 1.0f, 3.0f, DirtKind::GateKick, MethodQ::None, 0, -1, true },
         { "4-2", "スネアの余韻 × エキスパンダー", "Snare tail × expander",
           "スネアの余韻を切らずに、隙間のノイズを少しだけ下げる（深く切るより自然さ優先）", "Lower the noise in the gaps a little without chopping the snare's tail (natural over deep)",
           "Ratio を 2〜4（エキスパンダー）、Range 6〜10dB でゆるく下げると、余韻は自然に残ります。Release は 100〜200ms。",
           "Use ratio 2–4 (expander) and a 6–10 dB range to lower gently; the tail stays natural. Release 100–200 ms.",
-          0, 0, Goal::GateMatch, 4.0f, 1.0f, 1.0f, DirtKind::GateSnare, MethodQ::None, 0, -1, true },
+          0, 0, Goal::GateMatch, 3.0f, 1.0f, 0.7f, DirtKind::GateSnare, MethodQ::None, 0, -1, true },
 
         { "9-1", "自由練習：低域・高域", "Free: lows & highs",
           "どの道具を使ってもよい", "Any tool allowed",
@@ -386,10 +386,10 @@ inline juce::String hintValues (const Mission& m, const DirtSpec& s, bool ja)
             break;
         }
         case DirtType::Bleed:
-            r = it.category == 2 ? juce::String::fromUTF8 (ja ? "答えの目安：しきい値 −34〜−30dB、Ratio 3、Range 10dB、Attack 1ms、Hold 20ms、Release 100ms"
-                                                              : "Answer guide: threshold −34 to −30 dB, ratio 3, range 10 dB, attack 1 ms, hold 20 ms, release 100 ms")
-                                 : juce::String::fromUTF8 (ja ? "答えの目安：しきい値 −34〜−26dB、Ratio 20（ゲート）、Range 40dB、Attack 0.5ms、Hold 20〜60ms、Release 100ms"
-                                                              : "Answer guide: threshold −34 to −26 dB, ratio 20 (gate), range 40 dB, attack 0.5 ms, hold 20–60 ms, release 100 ms");
+            r = it.category == 2 ? juce::String::fromUTF8 (ja ? "答えの目安：しきい値 −32dB 前後、Ratio 3、Range 10dB、Attack 1ms、Hold 20ms、Release 100ms（Demo は −18dB にそろえてあります）"
+                                                              : "Answer guide: threshold around −32 dB, ratio 3, range 10 dB, attack 1 ms, hold 20 ms, release 100 ms (Demo is set to −18 dB)")
+                                 : juce::String::fromUTF8 (ja ? "答えの目安：しきい値 −36〜−28dB、Ratio 20（ゲート）、Range 40dB、Attack 0.5ms、Hold 60ms、Release 100〜250ms（Demo は −18dB にそろえてあります）"
+                                                              : "Answer guide: threshold −36 to −28 dB, ratio 20 (gate), range 40 dB, attack 0.5 ms, hold 60 ms, release 100–250 ms (Demo is set to −18 dB)");
             break;
         case DirtType::Peak:
             r = juce::String::fromUTF8 (ja ? "答えの目安：周波数 " : "Answer guide: freq ") + fmtFreq (it.freq)

@@ -331,6 +331,10 @@ CleanupView::CleanupView (CleanupProcessor& p)
         }
         if (id > 0 && id <= sampleFiles.size()) proc.loadSample (sampleFiles[id - 1]);
     };
+    addChildComponent (playBtn);
+    playBtn.onClick = [this] { proc.setPlaying (! proc.isPlaying()); };
+    addChildComponent (calibBtn);
+    calibBtn.onClick = [this] { proc.startInputCalibration(); };
     addAndMakeVisible (matchBtn);
     matchBtn.setClickingTogglesState (true);
     matchBtn.onClick = [this] { if (auto* pr = proc.apvts.getParameter (pid::matchLvl)) pr->setValueNotifyingHost (matchBtn.getToggleState() ? 1.0f : 0.0f); };
@@ -595,9 +599,17 @@ void CleanupView::timerCallback()
     const int dv = (int) proc.apvts.getRawParameterValue (pid::demoVar)->load();
     if (demoBox.getSelectedItemIndex() != dv) demoBox.setSelectedItemIndex (dv, juce::dontSendNotification);
     const int src = (int) proc.apvts.getRawParameterValue (pid::source)->load();
-    demoBox.setVisible (src != 2);
-    demoBox.setEnabled (src == 1);
+    demoBox.setVisible (src == 1);
     sampleBox.setVisible (src == 2);
+    playBtn.setVisible (src != 0);
+    playBtn.setButtonText (proc.isPlaying() ? juce::String::fromUTF8 ("■") : juce::String::fromUTF8 ("▶"));
+    playBtn.setTooltip (tr ("素材の再生／停止", "Play / stop the material"));
+    calibBtn.setVisible (src == 0);
+    {
+        const float trim = proc.apvts.getRawParameterValue (pid::inTrim)->load();
+        calibBtn.setButtonText (proc.isCalibrating() ? tr ("測定中…（再生して）", "Measuring… (play)")
+                                                     : tr ("入力を −18dB に ", "Input to −18 dB ") + "(" + (trim >= 0 ? "+" : "") + juce::String (trim, 1) + "dB)");
+    }
     if (src == 2 && (++sampleListTick % 60) == 1) refreshSampleList();
     const bool match = proc.apvts.getRawParameterValue (pid::matchLvl)->load() > 0.5f;
     matchBtn.setToggleState (match, juce::dontSendNotification);
@@ -633,10 +645,6 @@ void CleanupView::resized()
         h.removeFromLeft (262); // title
         langBtn.setBounds (h.removeFromRight (42).reduced (2, 5));
         zoom.setBounds (h.removeFromRight (64).reduced (2, 5));
-        h.removeFromRight (4);
-        demoBox.setBounds (h.removeFromRight (128).reduced (2, 5));
-        sampleBox.setBounds (demoBox.getBounds());
-        sourceBox.setBounds (h.removeFromRight (86).reduced (2, 5));
         h.removeFromRight (12);
         revealBtn.setBounds (h.removeFromRight (96).reduced (2, 5));
         nextBtn.setBounds (h.removeFromRight (78).reduced (2, 5));
@@ -645,10 +653,18 @@ void CleanupView::resized()
         missionBox.setBounds (h.reduced (2, 5));
     }
     r.removeFromTop (4);
-    cardArea = r.removeFromTop (150);
+    cardArea = r.removeFromTop (164);
     {
         auto mon = cardArea.reduced (10, 8).removeFromRight (330);
-        mon.removeFromTop (22);
+        {   // material: source, play/stop, pattern / file / input calibration
+            auto srcRow = mon.removeFromTop (30);
+            sourceBox.setBounds (srcRow.removeFromLeft (88).reduced (2, 1));
+            playBtn.setBounds (srcRow.removeFromLeft (40).reduced (2, 1));
+            demoBox.setBounds (srcRow.reduced (2, 1));
+            sampleBox.setBounds (demoBox.getBounds());
+            calibBtn.setBounds (demoBox.getBounds());
+        }
+        mon.removeFromTop (20);
         auto row = mon.removeFromTop (32);
         const int bw = row.getWidth() / 4;
         for (auto& b : monBtns) b.setBounds (row.removeFromLeft (bw).reduced (2));
@@ -881,6 +897,7 @@ void CleanupView::paintMissionCard (juce::Graphics& g, juce::Rectangle<int> area
     }
 
     auto mon = area.reduced (10, 8).removeFromRight (330);
+    mon.removeFromTop (32);
     g.setColour (kMuted); g.setFont (uiFont (11.0f, true));
     g.drawText (tr ("聴く（切り替えて比べる）", "Listen (switch to compare)"), mon.removeFromTop (18), juce::Justification::centredLeft);
 }

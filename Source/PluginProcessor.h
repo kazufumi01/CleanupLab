@@ -23,7 +23,8 @@ static const char* lpfSlope = "lpfSlope";
 static const char* outGain  = "outGain";
 static const char* vuRef    = "vuRef";     // 0VU = 0:-18, 1:-14, 2:-20 dBFS (sine)
 static const char* matchLvl = "matchLvl";
-// gate / expander (appended after matchLvl): gOn, gThr, gRange, gRatio, gAtk, gHold, gRel  // level-matched A/B: Processed is brought to the loudness of Dirty (appended after the dynamic bands)
+// gate / expander (appended after matchLvl): gOn, gThr, gRange, gRatio, gAtk, gHold, gRel
+static const char* inTrim   = "inTrim";    // Input source trim (dB), appended after the gate  // level-matched A/B: Processed is brought to the loudness of Dirty (appended after the dynamic bands)
 // dynamic bands: d1On, d1Type, d1Freq, d1Q, d1Thr, d1Ratio, d1Range, d1Atk, d1Rel (and d2…) — appended after vuRef
 }
 
@@ -101,6 +102,13 @@ public:
     // practice material (message thread)
     jpk::SampleSource& getSamples() { return samples; }
     bool loadSample (const juce::File& f);
+    // transport for Demo / Sample
+    bool isPlaying() const { return playing.load(); }
+    void setPlaying (bool p) { if (p && ! playing.load()) restartSource = true; playing = p; }
+    // Input level: measure ≈3 s and set inTrim so the input sits at −18 dBFS RMS (≈ 0 VU)
+    void startInputCalibration() { calibDone = false; calibRequested = true; }
+    bool isCalibrating() const { return calibRequested.load() || calibRunning.load(); }
+    static constexpr float kRefRmsDb = -18.0f;
     juce::String currentSampleName() const { return samples.name(); }
     double vuRefDb() const { static const double v[3] { -18.0, -14.0, -20.0 }; return v[juce::jlimit (0, 2, (int) apvts.getRawParameterValue (pid::vuRef)->load())]; }
     double getSampleRateSafe() const { return sr; }
@@ -141,6 +149,12 @@ private:
     jpk::LevelMatch levelMatch;
     jpk::SampleSource samples;
     std::atomic<bool> loadSampleLater { false };
+    std::atomic<bool> playing { true }, restartSource { false };
+    std::atomic<bool> calibRequested { false }, calibRunning { false }, calibDone { false };
+    std::atomic<float> calibResultDb { 0.0f };
+    double calibSum = 0.0; long long calibBlocks = 0; int calibSamples = 0, calibBlockPos = 0; double calibBlockE = 0.0;
+    std::array<std::array<float, 5>, StemSynth::kNumVariations> demoGain {};   // [variation][0 = mix, 1..4 = stem] → −18 dBFS RMS
+    void calibrateDemoLevels();
 
     int missionIdx = 0, methodChoice = -1;
     std::array<AnswerSlot, 3> slots;

@@ -5,7 +5,7 @@
 ## 概要
 - プラグイン名：Cleanup Lab（by Johan Plus Kei）
 - 種別：オーディオプラグイン（AU / VST3 / Standalone）、Lab シリーズのミックストレーニング第2弾（Mix Balance Lab の次）
-- 識別情報：フォルダ `CleanupLab` / ver `0.1.7` / PLUGIN_CODE `Cln1` / 製造者 `Jpkl` / BUNDLE_ID `com.jpk.cleanuplab`
+- 識別情報：フォルダ `CleanupLab` / ver `0.1.8` / PLUGIN_CODE `Cln1` / 製造者 `Jpkl` / BUNDLE_ID `com.jpk.cleanuplab`
 - 一行で言うと：クリーンな素材に「正解の分かっている汚れ」を内部で混ぜ、EQ・ダイナミックEQ・ゲート・レゾナンスサプレッサーで取り除かせ、元のクリーン音との差で採点するトレーニングプラグイン。
 - 言語：日本語／英語（UI で切替）
 
@@ -121,6 +121,11 @@
 ## ゲート章・進捗（v0.1.7〜）
 - 汚れ Bleed：1.5〜3kHz より上のノイズを、約10秒で追従する一定レベルで足す（隙間でも鳴り続ける）。Demo ではキック（4-1）／スネア（4-2）の単体ステムを鳴らす。
 - ゲート／エキスパンダー（チェーンの先頭）：ピーク検出（5ms 減衰）、しきい値・Range・Ratio（20＝ゲート、2〜4＝エキスパンダー）・Attack・Hold・Release。パラメーター gOn/gThr/gRange/gRatio/gAtk/gHold/gRel（matchLvl の後ろに末尾追加）。ミッション開始時はしきい値 −80dB（開いた状態）。
-- 判定（GateMatch）：Clean の 10ms ブロックを、最大ブロック比 −50dB 未満＝隙間、−20dB 超＝音の頭、その間＝余韻に分類。隙間のノイズ低減（Dirty 比）、音の頭・余韻の変化（Clean 比の RMS dB）。上級：4-1 低減 15dB・頭 1.0dB・余韻 3.0dB、4-2 低減 4dB・頭 1.0dB・余韻 1.0dB。
+- 判定（GateMatch）：Clean の 10ms ブロックを、最大ブロック比 −50dB 未満＝隙間、−20dB 超＝音の頭、その間＝余韻に分類。隙間のノイズ低減（Dirty 比）、音の頭・余韻の変化（Clean 比の RMS dB）。上級：4-1 低減 13dB・頭 1.0dB・余韻 3.0dB、4-2 低減 3dB・頭 1.0dB・余韻 0.7dB。
 - 2-6（Restraint）：かすかな高域ノイズ（本体比 −48〜−44dB、15kHz〜）。正解は「処理しない」。選んだ方法が正解であることも合格条件。
 - 進捗：合格したミッションを state と共有設定ファイル（JPK Anatomy Plugins.settings の CleanupLab.passed）に保存し、メニューに ✓ を付ける。
+
+## レベルと判定の速さ（v0.1.8〜）
+- 素材の基準レベルは −18 dBFS RMS（ゲート付き、0VU 付近）。Demo は起動時に各パターン（ミックス／各ステム）を測って補正、Sample は読み込み時に正規化（jpk-lab-core 0.1.1）、Input は「入力を −18dB に」ボタンで約3秒測って inTrim（末尾追加、−30〜+30dB）を設定。
+- Demo／Sample に再生・停止ボタン（停止中は無音、再生で頭から）。
+- ダイナミック（DynMeasure）とゲート（GateMeasure）の判定は直近約3秒の減衰付き集計（以前は開始からの累積で、設定を戻しても悪い値が残っていた）。

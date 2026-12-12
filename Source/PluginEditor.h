@@ -147,7 +147,7 @@ private:
     using CA = juce::AudioProcessorValueTreeState::ComboBoxAttachment;
 
     juce::ComboBox missionBox, sourceBox, demoBox, sampleBox;
-    juce::TextButton matchBtn;
+    juce::TextButton matchBtn, playBtn, calibBtn;
     juce::Array<juce::File> sampleFiles;
     void refreshSampleList();
     int sampleListTick = 0;

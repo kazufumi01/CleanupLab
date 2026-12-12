@@ -1,2 +1,2 @@
-jpk-lab-core 0.1.0 (6bf7198)
+jpk-lab-core 0.1.1 (ad1c850)
 このフォルダは jpk-lab-core からの同期です。ここで直接編集しないでください。

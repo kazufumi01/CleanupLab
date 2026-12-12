@@ -542,7 +542,7 @@ private:
 class GateMeasure
 {
 public:
-    void prepare (double sampleRate) { fs = sampleRate; blockLen = std::max (32, (int) std::round (fs * 0.01)); requestReset(); }
+    void prepare (double sampleRate) { fs = sampleRate; blockLen = std::max (32, (int) std::round (fs * 0.01)); decay = std::exp (-0.01 / 3.0); requestReset(); }
     void requestReset() { resetFlag = true; }
 
     void process (const float* clean, const float* dirty, const float* proc, int n)
@@ -558,6 +558,7 @@ public:
             if (++cnt >= blockLen)
             {
                 const double c = eC / cnt, d = eD / cnt, p = eP / cnt;
+                for (auto* a : { &gapD, &gapP, &hitN, &hitSq, &tailN, &tailSq, &tailSum }) a->store (a->load() * decay);   // only the last ≈ 3 s count
                 maxC = std::max (maxC * 0.99995, c);                       // slowly decaying loudest block
                 if (maxC > 1.0e-10)
                 {
@@ -583,12 +584,12 @@ public:
         if (gd > 0.0) r.gapReductionDb = (float) (10.0 * std::log10 ((gd + 1.0e-20) / (gp + gd * 1.0e-6)));
         if (hn > 0.0) r.hitRms = (float) std::sqrt (hitSq.load() / hn);
         if (tn > 0.0) { r.tailRms = (float) std::sqrt (tailSq.load() / tn); r.tailMean = (float) (tailSum.load() / tn); }
-        r.valid = gd > 0.0 && hn >= 20.0;
+        r.valid = gd > 0.0 && hn >= 10.0;
         return r;
     }
 
 private:
-    double fs = 48000.0, eC = 0, eD = 0, eP = 0, maxC = 0;
+    double fs = 48000.0, eC = 0, eD = 0, eP = 0, maxC = 0, decay = 0.9967;
     int blockLen = 480, cnt = 0;
     std::atomic<bool> resetFlag { true };
     std::atomic<double> gapD { 0 }, gapP { 0 }, hitN { 0 }, hitSq { 0 }, tailN { 0 }, tailSq { 0 }, tailSum { 0 };
@@ -600,7 +601,7 @@ private:
 class DynMeasure
 {
 public:
-    void prepare (double sampleRate) { fs = sampleRate; blockLen = std::max (64, (int) std::round (fs * 0.02)); requestReset(); }
+    void prepare (double sampleRate) { fs = sampleRate; blockLen = std::max (64, (int) std::round (fs * 0.02)); decay = std::exp (-0.02 / 3.0); requestReset(); }
     void setBand (float freq, float q) { bandF = freq; bandQ = std::max (1.0f, q); bandChanged = true; }
     void requestReset() { resetFlag = true; }
 
@@ -615,6 +616,7 @@ public:
             if (++cnt >= blockLen)
             {
                 const double act = aSum / cnt;
+                decayAll();
                 if (eC / cnt > 1.0e-9)
                 {
                     const double e = 10.0 * std::log10 ((eP + 1.0e-12) / (eC + 1.0e-12));
@@ -633,12 +635,14 @@ public:
         r.nLoud = (int) actN.load(); r.nQuiet = (int) quietN.load();
         if (r.nLoud > 0)  { r.loudRms = (float) std::sqrt (actSq.load() / r.nLoud); r.loudMean = (float) (actSum.load() / r.nLoud); }
         if (r.nQuiet > 0) { r.quietRms = (float) std::sqrt (quietSq.load() / r.nQuiet); r.quietMean = (float) (quietSum.load() / r.nQuiet); }
-        r.valid = r.nLoud >= 20 && r.nQuiet >= 20;   // ≥ 0.4 s of each
+        r.valid = r.nLoud >= 15 && r.nQuiet >= 15;   // enough recent blocks of each
         return r;
     }
 
 private:
     static void add (std::atomic<double>& a, double v) { a.store (a.load() + v); } // single writer
+    void decayAll() { for (auto* a : { &actN, &actSq, &actSum, &quietN, &quietSq, &quietSum }) a->store (a->load() * decay); }
+    double decay = 0.993;   // per 20 ms block → the last ≈ 3 s count
     double fs = 48000.0;
     int blockLen = 960, cnt = 0;
     float bandF = 1000.0f, bandQ = 2.0f;
