@@ -18,7 +18,7 @@ static void shot (CleanupProcessor& proc, const juce::File& dir, const juce::Str
     for (int k = 0; k < 12; ++k)
     {
         for (int b = 0; b < 3; ++b) { buf.clear(); proc.processBlock (buf, midi); }
-        if (auto* ce = dynamic_cast<CleanupEditor*> (ed.get())) ce->tickForSnapshot();
+        if (auto* ce = dynamic_cast<CleanupEditor*> (ed.get())) ce->getView().tickForSnapshot();
         img = ed->createComponentSnapshot (ed->getLocalBounds(), true, 1.0f);
     }
     juce::File f = dir.getChildFile (name + ".png"); f.deleteFile();

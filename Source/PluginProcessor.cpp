@@ -226,6 +226,8 @@ void CleanupProcessor::pollAnalysis()
     if (analyzerResetPending.exchange (false)) { analyzer.reset(); meters.requestIntegratedReset(); dynMeasure.requestReset(); }
     analyzer.pull();
     const auto& m = mission();
+    const auto lim = limits();
+    for (int k = 0; k < cl::kNumDyn; ++k) grRecent[(size_t) k] = std::max (chain.gainReduction (k), grRecent[(size_t) k] * 0.97f);
     MissionResult r;
     r.match = analyzer.computeScore (challenge);
     r.noise = analyzer.computeNoise();
@@ -235,22 +237,22 @@ void CleanupProcessor::pollAnalysis()
     {
         r.valid = r.dyn.valid && r.match.valid;
         r.score = 100.0f * std::exp (-std::max (0.0f, r.dyn.loudRms - 1.0f) / 3.0f) * std::exp (-std::max (0.0f, r.dyn.quietRms - 0.5f) / 1.5f);
-        r.pass = r.valid && r.dyn.loudRms <= m.targetDb && r.dyn.quietRms <= m.maxDamageDb;
+        r.pass = r.valid && r.dyn.loudRms <= lim.target && r.dyn.quietRms <= lim.maxDamage;
     }
     else if (m.goal == cl::Goal::ReduceNoise)
     {
         r.valid = r.noise.valid;
         const float red = std::max (0.0f, r.noise.reductionDb);
-        r.score = 100.0f * std::min (1.0f, red / m.targetDb)
-                  * std::exp (-std::max (0.0f, r.noise.damageDb - m.maxDamageDb) / 2.0f)
+        r.score = 100.0f * std::min (1.0f, red / lim.target)
+                  * std::exp (-std::max (0.0f, r.noise.damageDb - lim.maxDamage) / 2.0f)
                   * std::exp (-std::max (0.0f, r.noise.boostDb - 1.0f) / 3.0f);
-        r.pass = r.valid && red >= m.targetDb && r.noise.damageDb <= m.maxDamageDb && r.noise.boostDb <= 1.0f;
+        r.pass = r.valid && red >= lim.target && r.noise.damageDb <= lim.maxDamage && r.noise.boostDb <= 1.0f;
     }
     else
     {
         r.valid = r.match.valid;
         r.score = r.match.score;
-        r.pass = r.valid && r.score >= m.passScore;
+        r.pass = r.valid && r.score >= lim.passScore;
     }
     if (cl::isMulti (m.method))
         r.pass = slots[0].saved && slots[1].saved && slots[2].saved;

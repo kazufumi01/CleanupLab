@@ -1,6 +1,7 @@
 #pragma once
 #include <juce_audio_utils/juce_audio_utils.h>
 #include "PluginProcessor.h"
+#include "ScalingEditor.h"
 
 namespace ui
 {
@@ -17,23 +18,25 @@ const juce::Colour kWarn    (0xff6fa0ff);   // over-cut / programme change
 const juce::Colour kPass    (0xff7bd88f);
 const juce::Colour kGold    (0xffe8c15a);
 
+constexpr float kTextScale = 1.15f;   // all UI text a bit larger than the other Lab plugins
+
 inline juce::Font uiFont (float s, bool bold = false)
 {
    #if JUCE_MAC
-    return juce::Font (juce::FontOptions ("Hiragino Sans", s, bold ? juce::Font::bold : juce::Font::plain));
+    return juce::Font (juce::FontOptions ("Hiragino Sans", s * kTextScale, bold ? juce::Font::bold : juce::Font::plain));
    #else
-    return juce::Font (juce::FontOptions (s, bold ? juce::Font::bold : juce::Font::plain));
+    return juce::Font (juce::FontOptions (s * kTextScale, bold ? juce::Font::bold : juce::Font::plain));
    #endif
 }
 }
 
-class CleanupEditor;
+class CleanupView;
 
 /** Spectrum + EQ curve + draggable handles for the tools the mission allows. */
 class SpectrumView : public juce::Component
 {
 public:
-    SpectrumView (CleanupProcessor& p, CleanupEditor& e) : proc (p), editor (e) {}
+    SpectrumView (CleanupProcessor& p, CleanupView& e) : proc (p), editor (e) {}
     void paint (juce::Graphics&) override;
     void mouseDown (const juce::MouseEvent&) override;
     void mouseDrag (const juce::MouseEvent&) override;
@@ -56,7 +59,7 @@ private:
     void endGestures (int node);
 
     CleanupProcessor& proc;
-    CleanupEditor& editor;
+    CleanupView& editor;
     int dragNode = -1, hoverNode = -1;
     float specRef = -20.0f;
 };
@@ -96,11 +99,13 @@ public:
     }
 };
 
-class CleanupEditor : public juce::AudioProcessorEditor, private juce::Timer
+class CleanupView : public juce::Component, private juce::Timer
 {
 public:
-    explicit CleanupEditor (CleanupProcessor&);
-    ~CleanupEditor() override;
+    explicit CleanupView (CleanupProcessor&);
+    ~CleanupView() override;
+    ZoomButton zoom;                                   // used by ScalingEditor
+    std::function<void (int, int)> onBaseSizeChanged;  // used by ScalingEditor
     void paint (juce::Graphics&) override;
     void resized() override;
 
@@ -124,6 +129,8 @@ private:
     void paintResultPanel (juce::Graphics&, juce::Rectangle<int>);
     void paintToolHeaders (juce::Graphics&);
     juce::String revealText() const;
+    juce::String coachText() const;
+    juce::String criteriaText() const;
     juce::String toolSignature() const;
 
     CleanupProcessor& proc;
@@ -140,7 +147,10 @@ private:
     using CA = juce::AudioProcessorValueTreeState::ComboBoxAttachment;
 
     juce::ComboBox missionBox, sourceBox, demoBox;
-    juce::TextButton retryBtn, nextBtn, revealBtn, langBtn;
+    juce::TextButton retryBtn, nextBtn, revealBtn, langBtn, hintBtn;
+    juce::ComboBox levelBox;
+    int hintLevel = 0, lastMission = -1;
+    uint32_t lastSeed = 0;
     std::array<juce::TextButton, 4> monBtns;
 
     // method question (overlay on the spectrum) / answer slots (MultiAnswer)
@@ -172,5 +182,12 @@ private:
 
     juce::Rectangle<int> headerArea, cardArea, resultArea, toolsArea, hpfArea, lpfArea, bandArea, methodArea;
 
-    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (CleanupEditor)
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (CleanupView)
+};
+
+/** Window with whole-UI zoom (menu + resizable corner), see ScalingEditor.h. */
+class CleanupEditor : public ScalingEditor<CleanupView, CleanupProcessor>
+{
+public:
+    explicit CleanupEditor (CleanupProcessor& p) : ScalingEditor (p, 1180, 800, "CleanupLab") {}
 };

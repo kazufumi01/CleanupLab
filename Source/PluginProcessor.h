@@ -93,6 +93,10 @@ public:
 
     bool isJapanese() const { return (bool) uiState.getProperty ("ja", true); }
     void setJapanese (bool ja) { uiState.setProperty ("ja", ja, nullptr); }
+    int getLevel() const { return juce::jlimit (0, 2, (int) uiState.getProperty ("level", 0)); }
+    void setLevel (int l) { uiState.setProperty ("level", juce::jlimit (0, 2, l), nullptr); }
+    cl::Limits limits() const { return cl::limitsFor (mission(), getLevel()); }
+    float recentGrMax (int k) const { return grRecent[(size_t) juce::jlimit (0, cl::kNumDyn - 1, k)]; }
     bool isRevealed() const { return revealed; }
     void setRevealed (bool r) { revealed = r; }
 
@@ -125,6 +129,7 @@ private:
     juce::SpinLock dirtLock;
     std::atomic<bool> dirtPending { false }, analyzerResetPending { false };
     bool revealed = false;
+    std::array<float, cl::kNumDyn> grRecent {};
 
     // tool limits for the audio thread
     std::atomic<bool> allowHpf { true }, allowLpf { true };

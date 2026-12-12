@@ -35,60 +35,60 @@ inline const std::vector<Mission>& missions()
 {
     static const std::vector<Mission> m {
         { "0-1", "メーターで低域ノイズを見つける", "Find low noise with the meters",
-          "耳ではほぼ聞こえない低域ノイズを、メーターの差で見つける → ローカットで 10dB 以上減らす（変化 1.0dB 以内）",
-          "Spot a nearly inaudible low noise from the meter readings, then cut it 10 dB or more (change within 1.0 dB)",
+          "耳ではほぼ聞こえない低域ノイズを、メーターの差で見つけて、ローカットで減らす",
+          "Spot a nearly inaudible low noise from the meter readings, then reduce it with the low cut",
           "右のメーターで Clean と Dirty の差（Δ）を見比べます。Peak・RMS・VU・LUFS・<40Hz のどれが大きく動いた？",
           "Compare Clean and Dirty (Δ) on the meters. Which of Peak, RMS, VU, LUFS and <40 Hz moved the most?",
           kToolHpf, 0, Goal::ReduceNoise, 10.0f, 1.0f, 0.0f, DirtKind::SubRumble, MethodQ::MeterQuizLow },
         { "0-2", "メーターで高域ノイズを見つける", "Find HF noise with the meters",
-          "高域ノイズでメーターの反応の違いを確かめる → ハイカットで 6dB 以上減らす（変化 1.0dB 以内）",
-          "See how the meters react to HF noise, then cut it 6 dB or more (change within 1.0 dB)",
+          "高域ノイズでメーターの反応の違いを確かめて、ハイカットで減らす",
+          "See how the meters react to HF noise, then reduce it with the high cut",
           "今度は高域。RMS と LUFS、上がり方が大きいのはどっち？ 14kHz< のメーターも見て。",
           "Now the highs. Which rises more, RMS or LUFS? Check the >14 kHz meter too.",
           kToolLpf, 0, Goal::ReduceNoise, 6.0f, 1.0f, 0.0f, DirtKind::HfNoise, MethodQ::MeterQuizHigh },
         { "1-1", "ランブル × ローカット", "Rumble × Low Cut",
-          "低域のゴロゴロを 10dB 以上減らす（本体の変化 1.0dB 以内）", "Reduce the rumble by 10 dB or more (programme change within 1.0 dB)",
+          "低域のゴロゴロを、本体の低音を残したまま減らす", "Reduce the rumble while keeping the source's bass",
           "Dirty と Clean を聴き比べ、ゴロゴロの上端を探します。H の四角を左右にドラッグ。上げすぎると本体の低音が減ります。",
           "Compare Dirty and Clean to find where the rumble ends. Drag the H square left/right. Too high and the bass of the source suffers.",
           kToolHpf, 0, Goal::ReduceNoise, 10.0f, 1.0f, 0.0f, DirtKind::Rumble, MethodQ::None },
         { "1-2", "高域ノイズ × ハイカット", "HF noise × High Cut",
-          "高域のサーッを 6dB 以上減らす（本体の変化 1.0dB 以内）", "Reduce the HF noise by 6 dB or more (programme change within 1.0 dB)",
+          "高域のサーッを、本体の空気感を残したまま減らす", "Reduce the HF noise while keeping the source's air",
           "L の四角を右端から少しずつ左へ。ノイズの下端より下げると本体の空気感が削れます。",
           "Move the L square in from the right. Going below the noise's lower edge removes the air of the source.",
           kToolLpf, 0, Goal::ReduceNoise, 6.0f, 1.0f, 0.0f, DirtKind::HfNoise, MethodQ::None },
         { "1-3", "こもり × ベル1つ", "Mud × one bell",
-          "200〜400Hz のこもりを、ベル1つで元の音に戻す（80点で合格）", "Undo the 200–400 Hz mud with one bell (pass at 80)",
+          "200〜400Hz のこもりを、ベル1つで元の音に戻す", "Undo the 200–400 Hz mud with one bell",
           "① ノード1 を上にドラッグして +10dB 前後に ② 左右に動かして一番こもる位置を探す ③ 下に引いてカットに反転 ④ 量と Q（ホイール）を合わせる。",
           "1) Drag node 1 up to about +10 dB  2) sweep left/right to the muddiest spot  3) pull it down into a cut  4) match the amount and Q (wheel).",
           0, 1, Goal::MatchClean, 0.0f, 0.0f, 80.0f, DirtKind::Mud, MethodQ::None },
         { "1-4", "刺さり × ベル1つ", "Harshness × one bell",
-          "2〜5kHz の刺さりを、ベル1つで元の音に戻す（80点で合格）", "Undo the 2–5 kHz harshness with one bell (pass at 80)",
+          "2〜5kHz の刺さりを、ベル1つで元の音に戻す", "Undo the 2–5 kHz harshness with one bell",
           "やり方は 1-3 と同じ。高域は耳が疲れやすいので、ブーストで探す時間は短めに。",
           "Same method as 1-3. Keep the boost-and-sweep short: high frequencies tire the ear quickly.",
           0, 1, Goal::MatchClean, 0.0f, 0.0f, 80.0f, DirtKind::Harsh, MethodQ::None },
         { "1-5", "ハム × ノッチ", "Hum × notches",
-          "ハムを 15dB 以上減らす（本体の変化 2.0dB 以内）。ノッチは倍音の数だけ", "Reduce the hum by 15 dB or more (programme change within 2.0 dB). One notch per harmonic",
+          "ハム（ブーン）を減らす。ノッチは倍音の数だけ使える", "Reduce the hum. One notch per harmonic",
           "50Hz か 60Hz かを聴き分け、基音と倍音（×2、×3…）にノードを置きます。量は −20dB 前後、Q はホイールで 80 以上に。",
           "Tell 50 Hz from 60 Hz, then place a node on the fundamental and each harmonic (×2, ×3…). About −20 dB, Q 80 or more with the wheel.",
           0, -1, Goal::ReduceNoise, 15.0f, 2.0f, 0.0f, DirtKind::Hum, MethodQ::None },
 
         { "2-1", "ランブルを軽く減らす", "Reduce rumble gently",
-          "ランブルを 6dB 以上減らす。ただし本体の変化は 1.0dB 以内", "Reduce the rumble by 6 dB or more, keeping programme change within 1.0 dB",
+          "ランブルを 6dB 以上減らす。ただし本体の変化は 1.0dB 以内（この章は基準固定）", "Reduce the rumble by 6 dB or more, programme change within 1.0 dB (fixed limits in this chapter)",
           "まず方法を選びます。目標を満たせる、いちばん緩いスロープは？",
           "Choose the method first. Which is the gentlest slope that still meets the target?",
           kToolHpf, 0, Goal::ReduceNoise, 6.0f, 1.0f, 0.0f, DirtKind::Rumble, MethodQ::RumbleSlope },
         { "2-2", "ランブルを徹底的に取る", "Remove rumble completely",
-          "ランブルを 20dB 以上減らす（本体の変化 1.5dB 以内）", "Reduce the rumble by 20 dB or more (programme change within 1.5 dB)",
+          "ランブルを 20dB 以上減らす。本体の変化は 1.5dB 以内（この章は基準固定）", "Reduce the rumble by 20 dB or more, programme change within 1.5 dB (fixed limits in this chapter)",
           "まず方法を選びます。ノイズのすぐ上に大事な低音がある時、深く取るには？",
           "Choose the method first. Important bass sits right above the noise: how do you cut deep?",
           kToolHpf, 0, Goal::ReduceNoise, 20.0f, 1.5f, 0.0f, DirtKind::Rumble, MethodQ::RumbleSlope },
         { "2-3", "ハムの取り方を選ぶ", "Choose how to remove hum",
-          "ハムを 15dB 以上減らす（本体の変化 2.0dB 以内）", "Reduce the hum by 15 dB or more (programme change within 2.0 dB)",
+          "ハムを減らす（方法を先に選ぶ）", "Reduce the hum (choose the method first)",
           "まず方法を選びます。Dirty を聴いて、ブーンの中に高い成分（倍音）があるか確かめて。",
           "Choose the method first. Listen to Dirty: is there something higher (harmonics) inside the buzz?",
           0, 0, Goal::ReduceNoise, 15.0f, 2.0f, 0.0f, DirtKind::Hum, MethodQ::HumMethod },
         { "2-4", "山の形を見て Q を選ぶ", "Read the peak shape, choose the Q",
-          "山を元に戻す（80点で合格）。Q は最初に選んだ値で固定", "Undo the peak (pass at 80). Q is fixed to the value you choose first",
+          "山を元に戻す。Q は最初に選んだ値で固定", "Undo the peak. Q is fixed to the value you choose first",
           "Dirty と Clean のスペクトルの差を見て、山が広いか狭いかを判断します。",
           "Compare the Dirty and Clean spectra and judge whether the bump is wide or narrow.",
           0, 1, Goal::MatchClean, 0.0f, 0.0f, 80.0f, DirtKind::ShapedPeak, MethodQ::PeakWidth },
@@ -99,20 +99,20 @@ inline const std::vector<Mission>& missions()
           kToolHpf, 0, Goal::ReduceNoise, 6.0f, 1.0f, 0.0f, DirtKind::Rumble, MethodQ::MultiAnswer },
 
         { "3-1", "強い時だけ出る刺さり × ダイナミックEQ", "Harshness only when loud × dynamic EQ",
-          "強く鳴った瞬間だけ出る 2.5〜4.5kHz の刺さりを取る。強い所の残り 2.5dB 以内・静かな所の変化 0.6dB 以内",
-          "Remove 2.5–4.5 kHz harshness that appears only on loud moments. Loud residual ≤ 2.5 dB, quiet change ≤ 0.6 dB",
+          "強く鳴った瞬間だけ出る 2.5〜4.5kHz の刺さりを、静かな所は変えずに取る",
+          "Remove 2.5–4.5 kHz harshness that appears only on loud moments, leaving the quiet moments untouched",
           "① D の◇を刺さる周波数へ（Dirty の山が出たり消えたりする所）② Threshold を下げ、刺さる瞬間だけ GR が振れる位置に ③ Range は 6〜9dB、Attack 1〜5ms。",
           "1) Move the D diamond to the harsh spot (where the Dirty bump comes and goes)  2) lower Threshold until GR moves only on the harsh moments  3) Range 6–9 dB, Attack 1–5 ms.",
           0, 0, Goal::DynMatch, 2.5f, 0.6f, 0.0f, DirtKind::DynHarsh, MethodQ::None, 1, 0 },
         { "3-2", "サ行・シンバルの刺さり × ディエッサー", "Sibilance × de-esser",
-          "6〜9kHz の刺さりをディエッサー（シェルフ型）で取る。強い所の残り 2.5dB 以内・静かな所の変化 0.6dB 以内",
-          "Remove the 6–9 kHz spikes with a (shelf) de-esser. Loud residual ≤ 2.5 dB, quiet change ≤ 0.6 dB",
+          "6〜9kHz の刺さりを、ディエッサー（シェルフ型）で取る",
+          "Remove the 6–9 kHz spikes with a (shelf) de-esser",
           "ディエッサーは「Freq より上を、Threshold を超えた時だけ下げる」道具。Freq は刺さりの少し下に。Attack は速く（1ms 前後）、Release 50〜100ms。",
           "A de-esser lowers everything above Freq, only while over Threshold. Put Freq a little below the spike. Fast attack (~1 ms), release 50–100 ms.",
           0, 0, Goal::DynMatch, 2.5f, 0.6f, 0.0f, DirtKind::DynSib, MethodQ::None, 1, 1 },
         { "3-3", "特定の音で膨らむ低音 × ダイナミックEQ", "Boomy notes × dynamic EQ",
-          "特定の音でだけ膨らむ 90〜160Hz を抑える。強い所の残り 2.5dB 以内・静かな所の変化 0.8dB 以内",
-          "Tame 90–160 Hz that swells only on certain notes. Loud residual ≤ 2.5 dB, quiet change ≤ 0.8 dB",
+          "特定の音でだけ膨らむ 90〜160Hz を、ほかの音は変えずに抑える",
+          "Tame 90–160 Hz that swells only on certain notes, leaving the others untouched",
           "低域は波形の周期が長いので、Attack 10〜30ms・Release 100〜200ms にすると歪みにくい。Q は 2〜3。",
           "Low frequencies have long cycles: Attack 10–30 ms and Release 100–200 ms avoid distortion. Q around 2–3.",
           0, 0, Goal::DynMatch, 2.5f, 0.8f, 0.0f, DirtKind::DynBoom, MethodQ::None, 1, 0 },
@@ -124,11 +124,11 @@ inline const std::vector<Mission>& missions()
           0, 0, Goal::DynMatch, 2.5f, 0.6f, 0.0f, DirtKind::DynHarsh, MethodQ::MultiAnswerDyn, 0, 0 },
 
         { "4-1", "自由練習：低域・高域", "Free: lows & highs",
-          "どの道具を使ってもよい（75点で合格）", "Any tool allowed (pass at 75)",
+          "どの道具を使ってもよい", "Any tool allowed",
           "道具の選び方は 2章 を参考に。", "Use what you learned in chapter 2.",
           kToolHpf | kToolLpf, 6, Goal::MatchClean, 0.0f, 0.0f, 75.0f, DirtKind::Free0, MethodQ::None, 2 },
         { "4-2", "自由練習：EQ", "Free: EQ",
-          "どの道具を使ってもよい（75点で合格）", "Any tool allowed (pass at 75)",
+          "どの道具を使ってもよい", "Any tool allowed",
           "山は1〜2個、ハムが混じることもあります。", "One or two peaks, sometimes hum as well.",
           kToolHpf | kToolLpf, 6, Goal::MatchClean, 0.0f, 0.0f, 75.0f, DirtKind::Free1, MethodQ::None, 2 },
     };
@@ -138,6 +138,31 @@ inline const std::vector<Mission>& missions()
 inline bool isMulti (MethodQ q) { return q == MethodQ::MultiAnswer || q == MethodQ::MultiAnswerDyn; }
 
 inline const Mission& missionAt (int i) { const auto& m = missions(); return m[(size_t) juce::jlimit (0, (int) m.size() - 1, i)]; }
+
+//==============================================================================
+// Levels: 0 beginner, 1 intermediate, 2 advanced (the numbers in the mission table are "advanced")
+struct Limits { float target = 0, maxDamage = 0, passScore = 0; };
+
+inline Limits limitsFor (const Mission& m, int level)
+{
+    level = juce::jlimit (0, 2, level);
+    Limits l { m.targetDb, m.maxDamageDb, m.passScore };
+    if (m.method == MethodQ::RumbleSlope || m.method == MethodQ::MultiAnswer) return l; // the answer depends on the exact numbers
+    switch (m.goal)
+    {
+        case Goal::ReduceNoise: { static const float t[3] { 0.6f, 0.8f, 1.0f }, d[3] { 2.0f, 1.5f, 1.0f }; l.target *= t[level]; l.maxDamage *= d[level]; break; }
+        case Goal::MatchClean:  { static const float sub[3] { 15.0f, 8.0f, 0.0f }; l.passScore -= sub[level]; break; }
+        case Goal::DynMatch:    { static const float t[3] { 1.6f, 1.3f, 1.0f }, d[3] { 2.5f, 1.6f, 1.0f }; l.target *= t[level]; l.maxDamage *= d[level]; break; }
+    }
+    return l;
+}
+
+inline const char* levelName (int level, bool ja)
+{
+    static const char* j[3] { "初級", "中級", "上級" };
+    static const char* e[3] { "Beginner", "Intermediate", "Advanced" };
+    return (ja ? j : e)[juce::jlimit (0, 2, level)];
+}
 
 //==============================================================================
 inline DirtSpec makeMissionDirt (int missionIdx, uint32_t seed)
@@ -268,5 +293,103 @@ inline ToolSet toolsFor (const Mission& m, const DirtSpec& s, int choice)
         case MethodQ::None: default: break;
     }
     return t;
+}
+} // namespace cl
+
+namespace cl
+{
+inline juce::String fmtFreq (double f) { return f >= 1000.0 ? juce::String (f / 1000.0, 1) + "kHz" : juce::String ((int) std::round (f)) + "Hz"; }
+
+/** Hint 2: where to look (range, not the exact answer). */
+inline juce::String hintWhere (const Mission& m, const DirtSpec& s, bool ja)
+{
+    const auto& it = s.items[0];
+    auto J = [ja] (const char* a, const char* b) { return juce::String::fromUTF8 (ja ? a : b); };
+    switch (it.type)
+    {
+        case DirtType::Rumble:
+            return J ("ゴロゴロは 40Hz より下にあります。スペクトルの左端で、Dirty（赤）が Clean（灰）より上にある範囲の右端がカットオフの目安です。",
+                      "The rumble lives below 40 Hz. Where Dirty (red) sits above Clean (grey) at the far left, its right edge is roughly your cutoff.");
+        case DirtType::Hiss:
+            return J ("サーッは 14kHz より上。右端で Dirty が Clean より上にある範囲の左端がカットオフの目安です。",
+                      "The hiss lives above 14 kHz. The left edge of the area where Dirty sits above Clean is roughly your cutoff.");
+        case DirtType::Hum:
+            return J ("ハムは 50Hz か 60Hz とその倍音。Dirty だけに出ている細いトゲを左から順に数えましょう。",
+                      "Hum is 50 or 60 Hz plus its harmonics. Count the thin spikes that appear only on Dirty, from the left.");
+        case DirtType::Peak: case DirtType::DynPeak:
+        {
+            const double lo = it.freq / 1.6, hi = it.freq * 1.6;
+            return (ja ? juce::String::fromUTF8 ("汚れは ") : juce::String ("The problem is between "))
+                   + fmtFreq (lo) + (ja ? juce::String::fromUTF8 ("〜") : juce::String (" and ")) + fmtFreq (hi)
+                   + juce::String::fromUTF8 (ja ? " の間にあります。Dirty（赤）が Clean（灰）より盛り上がっている所を探して。" : ". Look for where Dirty (red) bulges above Clean (grey).");
+        }
+        default: break;
+    }
+    juce::ignoreUnused (m);
+    return {};
+}
+
+/** Hint 3: concrete values close to the answer. */
+inline juce::String hintValues (const Mission& m, const DirtSpec& s, bool ja)
+{
+    const auto& it = s.items[0];
+    juce::String r;
+    switch (it.type)
+    {
+        case DirtType::Rumble:
+            r = juce::String::fromUTF8 (ja ? "答えの目安：カットオフ " : "Answer guide: cutoff ") + fmtFreq (it.freq * 1.25)
+                + juce::String::fromUTF8 (ja ? " 前後・スロープ 24〜48dB/oct" : ", slope 24–48 dB/oct");
+            break;
+        case DirtType::Hiss:
+            r = juce::String::fromUTF8 (ja ? "答えの目安：カットオフ " : "Answer guide: cutoff ") + fmtFreq (it.freq)
+                + juce::String::fromUTF8 (ja ? " 前後・スロープ 12dB/oct" : ", slope 12 dB/oct");
+            break;
+        case DirtType::Hum:
+        {
+            juce::StringArray hs;
+            for (int h = 1; h <= (int) it.q; ++h) hs.add (juce::String ((int) (it.freq * h)));
+            r = juce::String::fromUTF8 (ja ? "答えの目安：" : "Answer guide: ") + hs.joinIntoString (" / ") + " Hz"
+                + juce::String::fromUTF8 (ja ? "、量 −20dB、Q 80〜100" : ", gain −20 dB, Q 80–100");
+            break;
+        }
+        case DirtType::Peak:
+            r = juce::String::fromUTF8 (ja ? "答えの目安：周波数 " : "Answer guide: freq ") + fmtFreq (it.freq)
+                + juce::String::fromUTF8 (ja ? "、量 −" : ", gain −") + juce::String (it.gainDb, 1) + "dB, Q " + juce::String (it.q, 1);
+            break;
+        case DirtType::DynPeak:
+            r = juce::String::fromUTF8 (ja ? "答えの目安：周波数 " : "Answer guide: freq ") + fmtFreq (m.dynType == 1 ? it.freq * 0.7 : it.freq)
+                + (m.dynType == 1 ? juce::String() : ", Q " + juce::String (it.q, 1))
+                + juce::String::fromUTF8 (ja ? "、レンジ " : ", range ") + juce::String (it.gainDb, 0) + "dB"
+                + juce::String::fromUTF8 (ja ? "、しきい値は −30dB 前後から調整（強い所だけ GR が 6dB 以上振れる位置）"
+                                            : ", threshold around −30 dB (GR swings 6 dB+ only on the loud moments)");
+            break;
+        default: break;
+    }
+    return r;
+}
+
+/** Explanation shown after passing (why this works). */
+inline juce::String explanationFor (const DirtSpec& s, int dynType, bool ja)
+{
+    const auto& it = s.items[0];
+    auto J = [ja] (const char* a, const char* b) { return juce::String::fromUTF8 (ja ? a : b); };
+    switch (it.type)
+    {
+        case DirtType::Rumble: return J ("解説：ランブル（空調・振動・ハンドリングノイズ）は音程のない超低域。ローカットは「帯域ごと捨てる」道具なので、本体のいちばん低い音より下にカットオフを置きます。急なスロープほど、本体を残したまま深く取れます。",
+                                         "Why: rumble (HVAC, vibration, handling) is pitchless sub-bass. A low cut throws a whole band away, so keep the cutoff below the source's lowest note. Steeper slopes cut deeper while keeping the source.");
+        case DirtType::Hiss:   return J ("解説：高域ノイズ（ヒス）は全帯域に広がるので完全には取れません。ハイカットは本体の空気感とのトレードオフ。耳で「サーッ」が気にならなくなる所で止めるのが実戦的です。",
+                                         "Why: hiss spreads over the whole band, so it never fully goes away. A high cut trades against the source's air; stop where the hiss stops bothering you.");
+        case DirtType::Hum:    return J ("解説：ハムは電源の周波数（50/60Hz）とその倍音の列。細く深いノッチ（Q 80 以上）を倍音ごとに置くと、間にある本体の音はほとんど残せます。",
+                                         "Why: hum is the mains frequency (50/60 Hz) and its harmonic series. Narrow, deep notches (Q 80+) on each harmonic leave the music in between almost untouched.");
+        case DirtType::Peak:   return J ("解説：共鳴（山）は狭い帯域の盛り上がり。ブーストして探し、同じ周波数・同じ幅（Q）・同じ量だけ削ると元に戻ります。削りすぎると音が痩せるので、量は「汚れと同じくらい」が目安です。",
+                                         "Why: a resonance is a narrow bump. Find it with a boost, then cut at the same frequency, width (Q) and amount. Cutting more than the bump thins the sound.");
+        case DirtType::DynPeak:
+            if (dynType == 1) return J ("解説：ディエッサーは「Freq より上を、しきい値を超えた瞬間だけ下げる」道具。サ行やシンバルの一瞬の刺さりだけを取り、普段の明るさは残します。",
+                                        "Why: a de-esser lowers everything above Freq only while over the threshold, catching the moment of sibilance and leaving the normal brightness.");
+            return J ("解説：ダイナミックEQは「その帯域が大きくなった瞬間だけ」削ります。固定EQだと静かな所まで削れてしまう問題も、必要な時だけ動くので音色を保てます。",
+                      "Why: a dynamic EQ cuts only while its band gets loud. Where a static EQ would also dull the quiet moments, it acts only when needed.");
+        default: break;
+    }
+    return {};
 }
 } // namespace cl
