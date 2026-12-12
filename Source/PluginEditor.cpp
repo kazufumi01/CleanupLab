@@ -7,9 +7,129 @@ using namespace cltext;
 namespace
 {
 constexpr double kFMin = 20.0, kFMax = 20000.0;
-constexpr double kEqRange = 24.0;      // EQ curve: ±24 dB over the view height
-constexpr double kSpecRange = 72.0;    // spectra: 72 dB over the view height
+constexpr double kEqRange = 24.0;
+constexpr double kSpecRange = 72.0;
 
+void drawPanelSurface (juce::Graphics& g, juce::Rectangle<float> r,
+                       juce::Colour fill = ui::kPanel, juce::Colour accent = ui::kAccent)
+{
+    if (r.isEmpty()) return;
+    g.setColour (fill);
+    g.fillRoundedRectangle (r, 9.0f);
+    g.setColour (ui::kLine.brighter (0.12f));
+    g.drawRoundedRectangle (r.reduced (0.5f), 9.0f, 1.0f);
+    g.setColour (accent.withAlpha (0.85f));
+    g.fillRoundedRectangle (juce::Rectangle<float> (r.getX() + 1.0f, r.getY() + 10.0f, 3.0f, r.getHeight() - 20.0f), 1.5f);
+}
+
+void drawPill (juce::Graphics& g, juce::Rectangle<float> r, const juce::String& text,
+               juce::Colour colour, const juce::Font& font)
+{
+    if (r.isEmpty()) return;
+    g.setColour (colour.withAlpha (0.14f));
+    g.fillRoundedRectangle (r, r.getHeight() * 0.5f);
+    g.setColour (colour.withAlpha (0.75f));
+    g.drawRoundedRectangle (r.reduced (0.5f), r.getHeight() * 0.5f, 1.0f);
+    g.setColour (colour);
+    g.setFont (font);
+    g.drawFittedText (text, r.toNearestInt().reduced (8, 1), juce::Justification::centred, 1);
+}
+
+void drawEyebrow (juce::Graphics& g, juce::Rectangle<int> r, const juce::String& text)
+{
+    g.setColour (ui::kMuted);
+    g.setFont (ui::uiFont (9.5f, true));
+    g.drawText (text.toUpperCase(), r, juce::Justification::centredLeft);
+}
+}
+
+//==============================================================================
+// Reusable control styling
+void LabLookAndFeel::drawRotarySlider (juce::Graphics& g, int x, int y, int width, int height,
+                                       float pos, float start, float end, juce::Slider&)
+{
+    const float side = (float) juce::jmin (width, height) - 17.0f;
+    const float radius = juce::jmax (9.0f, side * 0.5f);
+    const float cx = x + width * 0.5f;
+    const float cy = y + height * 0.5f - 3.0f;
+    const float angle = start + pos * (end - start);
+
+    g.setColour (ui::kLine.brighter (0.25f));
+    g.fillEllipse (cx - radius, cy - radius, radius * 2.0f, radius * 2.0f);
+    g.setColour (ui::kBg);
+    g.drawEllipse (cx - radius, cy - radius, radius * 2.0f, radius * 2.0f, 1.2f);
+
+    juce::Path track;
+    track.addCentredArc (cx, cy, radius - 3.0f, radius - 3.0f, 0.0f, start, end, true);
+    g.setColour (ui::kLine.brighter (0.45f));
+    g.strokePath (track, juce::PathStrokeType (3.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+
+    juce::Path value;
+    value.addCentredArc (cx, cy, radius - 3.0f, radius - 3.0f, 0.0f, start, angle, true);
+    g.setColour (ui::kAccent);
+    g.strokePath (value, juce::PathStrokeType (3.5f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+
+    const float pointer = radius - 8.0f;
+    juce::Path needle;
+    needle.startNewSubPath (cx + std::cos (angle) * 4.0f, cy + std::sin (angle) * 4.0f);
+    needle.lineTo (cx + std::cos (angle) * pointer, cy + std::sin (angle) * pointer);
+    g.setColour (ui::kText);
+    g.strokePath (needle, juce::PathStrokeType (2.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+    g.setColour (ui::kAccent);
+    g.fillEllipse (cx - 2.5f, cy - 2.5f, 5.0f, 5.0f);
+}
+
+void LabLookAndFeel::drawButtonBackground (juce::Graphics& g, juce::Button& b,
+                                          const juce::Colour&, bool over, bool down)
+{
+    auto r = b.getLocalBounds().toFloat().reduced (1.0f);
+    const bool active = b.getToggleState();
+    const auto fill = active ? ui::kAccent.withAlpha (0.19f)
+                             : (down ? ui::kLine.brighter (0.35f) : ui::kPanel.brighter (over ? 0.16f : 0.04f));
+    g.setColour (fill);
+    g.fillRoundedRectangle (r, 6.0f);
+    g.setColour (active ? ui::kAccent.withAlpha (0.85f) : ui::kLine.brighter (0.3f));
+    g.drawRoundedRectangle (r, 6.0f, active ? 1.3f : 0.9f);
+}
+
+void LabLookAndFeel::drawComboBox (juce::Graphics& g, int width, int height, bool down,
+                                   int, int, int, int, juce::ComboBox&)
+{
+    auto r = juce::Rectangle<float> (0.5f, 0.5f, (float) width - 1.0f, (float) height - 1.0f);
+    g.setColour (ui::kPanel.brighter (0.05f));
+    g.fillRoundedRectangle (r, 6.0f);
+    g.setColour (down ? ui::kAccent : ui::kLine.brighter (0.35f));
+    g.drawRoundedRectangle (r, 6.0f, 1.0f);
+    juce::Path arrow;
+    const float cx = width - 15.0f, cy = height * 0.5f;
+    arrow.startNewSubPath (cx - 4.0f, cy - 2.0f);
+    arrow.lineTo (cx, cy + 2.5f);
+    arrow.lineTo (cx + 4.0f, cy - 2.0f);
+    g.setColour (ui::kMuted);
+    g.strokePath (arrow, juce::PathStrokeType (1.5f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+}
+
+void LabLookAndFeel::drawToggleButton (juce::Graphics& g, juce::ToggleButton& b,
+                                       bool over, bool down)
+{
+    auto box = juce::Rectangle<float> (2.0f, (float) b.getHeight() * 0.5f - 7.0f, 14.0f, 14.0f);
+    const bool on = b.getToggleState();
+    g.setColour (on ? ui::kAccent : ui::kLine.brighter (0.35f));
+    g.fillRoundedRectangle (box, 3.0f);
+    g.setColour (on ? ui::kAccent : ui::kMuted.withAlpha (0.65f));
+    g.drawRoundedRectangle (box, 3.0f, 1.0f);
+    if (on)
+    {
+        juce::Path tick;
+        tick.startNewSubPath (box.getX() + 3.0f, box.getCentreY());
+        tick.lineTo (box.getX() + 6.0f, box.getBottom() - 3.0f);
+        tick.lineTo (box.getRight() - 2.5f, box.getY() + 3.0f);
+        g.setColour (ui::kBg);
+        g.strokePath (tick, juce::PathStrokeType (1.7f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+    }
+    g.setColour (on ? ui::kAccent : ui::kText.withAlpha (over || down ? 1.0f : 0.82f));
+    g.setFont (ui::uiFont (10.5f, on));
+    g.drawText (b.getButtonText(), 22, 0, b.getWidth() - 24, b.getHeight(), juce::Justification::centredLeft);
 }
 
 //==============================================================================
@@ -43,7 +163,8 @@ int SpectrumView::hitNode (juce::Point<float> pos) const
 void SpectrumView::paint (juce::Graphics& g)
 {
     const auto r = getLocalBounds().toFloat();
-    g.setColour (juce::Colour (0xff111316)); g.fillRoundedRectangle (r, 6.0f);
+    g.setColour (juce::Colour (0xff101317)); g.fillRoundedRectangle (r, 9.0f);
+    g.setColour (kLine.brighter (0.18f)); g.drawRoundedRectangle (r.reduced (0.5f), 9.0f, 1.0f);
     const bool isJa = proc.isJapanese();
 
     // grid
@@ -318,6 +439,7 @@ void SpectrumView::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseW
 CleanupView::CleanupView (CleanupProcessor& p)
     : proc (p), spectrum (p, *this), meterPanel (p)
 {
+    setLookAndFeel (&labLookAndFeel);
     auto& lf = getLookAndFeel();
     lf.setColour (juce::Slider::rotarySliderFillColourId, kAccent);
     lf.setColour (juce::Slider::thumbColourId, kAccent);
@@ -325,6 +447,13 @@ CleanupView::CleanupView (CleanupProcessor& p)
     lf.setColour (juce::TextButton::buttonOnColourId, kAccent.darker (0.3f));
     lf.setColour (juce::ComboBox::backgroundColourId, kPanel);
     lf.setColour (juce::PopupMenu::backgroundColourId, kPanel);
+    lf.setColour (juce::TextButton::textColourOffId, kText);
+    lf.setColour (juce::TextButton::textColourOnId, kAccent);
+    lf.setColour (juce::ComboBox::textColourId, kText);
+    lf.setColour (juce::ComboBox::arrowColourId, kMuted);
+    lf.setColour (juce::Slider::textBoxTextColourId, kText);
+    lf.setColour (juce::Slider::textBoxBackgroundColourId, kBg);
+    lf.setColour (juce::Slider::textBoxOutlineColourId, kLine);
 
     addAndMakeVisible (spectrum);
     addAndMakeVisible (meterPanel);
@@ -505,7 +634,11 @@ CleanupView::CleanupView (CleanupProcessor& p)
     startTimerHz (30);
 }
 
-CleanupView::~CleanupView() { stopTimer(); }
+CleanupView::~CleanupView()
+{
+    stopTimer();
+    setLookAndFeel (nullptr);
+}
 
 bool CleanupView::needsMethodChoice() const
 {
@@ -937,11 +1070,28 @@ void CleanupView::layoutTools (juce::Rectangle<int> area)
 void CleanupView::paint (juce::Graphics& g)
 {
     g.fillAll (kBg);
-    auto h = headerArea;
-    g.setColour (kText); g.setFont (uiFont (19.0f, true));
-    g.drawText (cl::kDynamicEdition ? "DYNAMIC CLEANUP LAB" : "CLEANUP LAB", h.removeFromLeft (cl::kDynamicEdition ? 282 : 156), juce::Justification::centredLeft);
-    g.setColour (kMuted); g.setFont (uiFont (10.5f));
-    g.drawText ("by Johan Plus Kei", h.removeFromLeft (100), juce::Justification::centredLeft);
+    juce::ColourGradient bg (juce::Colour (0xff1a1e24), 0.0f, 0.0f, kBg, 0.0f, (float) getHeight(), false);
+    g.setGradientFill (bg);
+    g.fillAll();
+
+    // Compact product header with a recognisable Lab mark.
+    drawPanelSurface (g, headerArea.toFloat(), kPanel, kAccent);
+    auto h = headerArea.reduced (10, 2);
+    auto mark = h.removeFromLeft (28).reduced (3, 7).toFloat();
+    g.setColour (kAccent.withAlpha (0.15f));
+    g.fillRoundedRectangle (mark, 5.0f);
+    g.setColour (kAccent);
+    for (int i = 0; i < 3; ++i)
+    {
+        const float x = mark.getX() + 7.0f + i * 5.0f;
+        const float hh = (i == 1 ? 14.0f : 8.0f);
+        g.drawLine (x, mark.getCentreY() - hh * 0.5f, x, mark.getCentreY() + hh * 0.5f, 2.0f);
+    }
+    g.setColour (kText); g.setFont (uiFont (17.0f, true));
+    g.drawText (cl::kDynamicEdition ? "DYNAMIC CLEANUP LAB" : "CLEANUP LAB",
+                h.removeFromLeft (cl::kDynamicEdition ? 278 : 156), juce::Justification::centredLeft);
+    g.setColour (kMuted); g.setFont (uiFont (9.5f));
+    g.drawText ("JPK  /  MIX TRAINING", h.removeFromLeft (130), juce::Justification::centredLeft);
 
     paintMissionCard (g, cardArea);
     paintToolHeaders (g);
@@ -950,55 +1100,83 @@ void CleanupView::paint (juce::Graphics& g)
 
 void CleanupView::paintMissionCard (juce::Graphics& g, juce::Rectangle<int> area)
 {
-    g.setColour (kPanel); g.fillRoundedRectangle (area.toFloat(), 6.0f);
+    drawPanelSurface (g, area.toFloat(), kPanel, kGold);
     const auto& m = proc.mission();
-    auto a = area.reduced (14, 8);
-    a.removeFromRight (344);
-    auto top = a.removeFromTop (24);
-    g.setColour (kGold); g.setFont (uiFont (16.0f, true));
-    g.drawText (u8 (m.code), top.removeFromLeft (44), juce::Justification::centredLeft);
-    g.setColour (kText);
-    g.drawText (tr (m.titleJa, m.titleEn), top, juce::Justification::centredLeft);
-    g.setFont (uiFont (13.0f, true)); g.setColour (kText);
-    g.drawText (tr ("目標：", "Goal: ") + tr (m.goalJa, m.goalEn), a.removeFromTop (20), juce::Justification::centredLeft);
-    g.setFont (uiFont (12.0f, true)); g.setColour (kGold.withAlpha (0.9f));
-    g.drawText (criteriaText(), a.removeFromTop (19), juce::Justification::centredLeft);
-    a.removeFromTop (3);
-    g.setFont (uiFont (12.0f)); g.setColour (kText.withAlpha (0.78f));
+    const auto& res = proc.getResult();
+
+    // Left: the learning task. A clear hierarchy separates objective, pass criteria and guidance.
+    auto left = area.reduced (16, 8);
+    left.removeFromRight (344);
+    drawEyebrow (g, left.removeFromTop (13), tr ("現在のミッション", "CURRENT MISSION"));
+    auto title = left.removeFromTop (25);
+    drawPill (g, title.removeFromLeft (48).reduced (0, 2).toFloat(), u8 (m.code), kGold, uiFont (10.5f, true));
+    title.removeFromLeft (8);
+    g.setColour (kText); g.setFont (uiFont (16.0f, true));
+    g.drawFittedText (tr (m.titleJa, m.titleEn), title, juce::Justification::centredLeft, 1);
+
+    auto goal = left.removeFromTop (23).reduced (0, 1);
+    g.setColour (kAccent.withAlpha (0.09f));
+    g.fillRoundedRectangle (goal.toFloat(), 5.0f);
+    g.setColour (kAccent); g.fillRoundedRectangle (juce::Rectangle<float> (goal.getX(), goal.getY() + 3.0f, 3.0f, goal.getHeight() - 6.0f), 1.5f);
+    g.setColour (kText); g.setFont (uiFont (12.5f, true));
+    g.drawText (tr ("目標  /  ", "GOAL  /  ") + tr (m.goalJa, m.goalEn), goal.reduced (10, 0), juce::Justification::centredLeft);
+
+    auto criteria = left.removeFromTop (21).reduced (0, 1);
+    drawPill (g, criteria.toFloat(), criteriaText(), kGold, uiFont (10.5f, true));
+
     if (! needsMethodChoice())
-        g.drawFittedText (tr ("やり方：", "How: ") + tr (m.hintJa, m.hintEn), a.removeFromTop (36), juce::Justification::topLeft, 2);
+    {
+        auto how = left.removeFromTop (29);
+        g.setColour (kText.withAlpha (0.84f)); g.setFont (uiFont (11.0f));
+        g.drawFittedText (tr ("最初の操作  /  ", "START HERE  /  ") + tr (m.hintJa, m.hintEn),
+                          how.reduced (2, 1), juce::Justification::centredLeft, 2);
+    }
     if (hintLevel > 0)
     {
-        juce::String h = tr ("ヒント①　", "Hint 1   ") + cl::hintWhere (m, proc.getChallenge(), ja());
-        if (hintLevel > 1) h << "\n" << tr ("ヒント②　", "Hint 2   ") << cl::hintValues (m, proc.getChallenge(), ja());
-        g.setColour (juce::Colour (0xff9fd8ff)); g.setFont (uiFont (12.0f));
-        g.drawFittedText (h, a, juce::Justification::topLeft, 3);
+        juce::String h = tr ("ヒント①  ", "HINT 1  ") + cl::hintWhere (m, proc.getChallenge(), ja());
+        if (hintLevel > 1) h << "   " << tr ("ヒント②  ", "HINT 2  ") << cl::hintValues (m, proc.getChallenge(), ja());
+        auto hint = left.removeFromTop (juce::jmax (18, left.getHeight()));
+        g.setColour (juce::Colour (0xff9fd8ff).withAlpha (0.12f));
+        g.fillRoundedRectangle (hint.toFloat(), 4.0f);
+        g.setColour (juce::Colour (0xff9fd8ff)); g.setFont (uiFont (10.5f));
+        g.drawFittedText (h, hint.reduced (8, 2), juce::Justification::centredLeft, 2);
     }
 
-    auto mon = area.reduced (10, 8).removeFromRight (330);
-    mon.removeFromTop (32);
-    g.setColour (kMuted); g.setFont (uiFont (11.0f, true));
-    g.drawText (tr ("聴く（切り替えて比べる）", "Listen (switch to compare)"), mon.removeFromTop (18), juce::Justification::centredLeft);
-
-    // Course progress: a compact, persistent status cue that does not reveal mission answers.
-    auto progress = area.reduced (10, 8).removeFromRight (330);
-    progress.removeFromTop (128);
-    int passed = 0;
+    // Right: source selection and monitor controls are grouped as a separate work area.
+    auto right = area.reduced (12, 8).removeFromRight (330);
+    g.setColour (kLine); g.drawVerticalLine (right.getX() - 8, (float) area.getY() + 12.0f, (float) area.getBottom() - 12.0f);
+    drawEyebrow (g, right.removeFromTop (14), tr ("素材とモニター", "SOURCE & MONITOR"));
+    right.removeFromTop (2);
+    g.setColour (kMuted); g.setFont (uiFont (10.0f, true));
+    g.drawText (tr ("素材", "SOURCE"), right.removeFromTop (13), juce::Justification::centredLeft);
+    right.removeFromTop (30); // controls occupy this row
+    g.setColour (kMuted); g.setFont (uiFont (10.0f, true));
+    g.drawText (tr ("聴き比べ", "A/B MONITOR"), right.removeFromTop (13), juce::Justification::centredLeft);
+    right.removeFromTop (34); // monitor buttons
+    right.removeFromTop (8);
+    g.setColour (kLine); g.drawHorizontalLine (right.getY(), (float) right.getX(), (float) right.getRight());
+    right.removeFromTop (5);
+    auto actions = right.removeFromTop (28);
+    g.setColour (kMuted); g.setFont (uiFont (10.0f));
+    g.drawText (tr ("学習進捗", "COURSE"), actions.removeFromLeft (58), juce::Justification::centredLeft);
     const int total = (int) cl::missions().size();
-    for (int i = 0; i < total; ++i)
-        if (proc.isPassed (i)) ++passed;
-    auto progressLabel = progress.removeFromTop (13);
-    g.setColour (kMuted);
-    g.setFont (uiFont (10.5f, true));
-    g.drawText (tr ("学習の進捗", "Course progress") + "   " + juce::String (passed) + " / " + juce::String (total),
-                progressLabel, juce::Justification::centredLeft);
-    auto progressBar = progress.removeFromTop (5).toFloat();
-    g.setColour (kLine);
-    g.fillRoundedRectangle (progressBar, 2.5f);
+    int passed = 0;
+    for (int i = 0; i < total; ++i) if (proc.isPassed (i)) ++passed;
+    g.setColour (kText); g.setFont (uiFont (10.5f, true));
+    g.drawText (juce::String (passed) + " / " + juce::String (total), actions.removeFromRight (48), juce::Justification::centredRight);
+    auto bar = actions.reduced (4, 10).toFloat();
+    g.setColour (kLine); g.fillRoundedRectangle (bar, 2.5f);
     if (total > 0)
     {
         g.setColour (kPass);
-        g.fillRoundedRectangle (progressBar.withWidth (progressBar.getWidth() * (float) passed / (float) total), 2.5f);
+        g.fillRoundedRectangle (bar.withWidth (bar.getWidth() * (float) passed / (float) total), 2.5f);
+    }
+
+    if (res.valid)
+    {
+        const auto status = res.pass ? tr ("PASS", "PASS") : tr ("IN PROGRESS", "IN PROGRESS");
+        drawPill (g, juce::Rectangle<float> ((float) area.getX() + 16.0f, (float) area.getBottom() - 22.0f, 94.0f, 16.0f),
+                  status, res.pass ? kPass : kAccent, uiFont (9.0f, true));
     }
 }
 
@@ -1009,13 +1187,14 @@ juce::String CleanupView::coachText() const { return cltext::coachText (proc); }
 
 void CleanupView::paintToolHeaders (juce::Graphics& g)
 {
-    g.setColour (kPanel); g.fillRoundedRectangle (toolsArea.toFloat(), 6.0f);
+    drawPanelSurface (g, toolsArea.toFloat(), kPanel, kAccent);
     g.setFont (uiFont (11.5f, true));
     auto header = [&] (juce::Rectangle<int> r, const juce::String& s)
     {
         if (r.isEmpty()) return;
-        g.setColour (kLine); g.drawRoundedRectangle (r.toFloat().reduced (2), 5.0f, 1.0f);
-        g.setColour (kAccent); g.drawText (s, r.reduced (10, 4).removeFromTop (16), juce::Justification::centredLeft);
+        g.setColour (kLine.brighter (0.15f)); g.drawRoundedRectangle (r.toFloat().reduced (2), 7.0f, 1.0f);
+        g.setColour (kAccent.withAlpha (0.75f)); g.fillRoundedRectangle (juce::Rectangle<float> ((float) r.getX() + 3.0f, (float) r.getY() + 8.0f, 3.0f, (float) r.getHeight() - 16.0f), 1.5f);
+        g.setColour (kText); g.drawText (s, r.reduced (12, 4).removeFromTop (16), juce::Justification::centredLeft);
     };
     const auto t = proc.getTools();
     header (hpfArea, tr ("ローカット（HPF）", "Low cut (HPF)") + (t.lockedSlope >= 0 ? tr ("　スロープ固定", "  slope fixed") : juce::String()));
@@ -1082,7 +1261,7 @@ juce::String CleanupView::revealText() const { return cltext::revealText (proc);
 
 void CleanupView::paintResultPanel (juce::Graphics& g, juce::Rectangle<int> area)
 {
-    g.setColour (kPanel); g.fillRoundedRectangle (area.toFloat(), 6.0f);
+    drawPanelSurface (g, area.toFloat(), kPanel, kGold);
     auto r = area.reduced (14, 10);
     const auto& m = proc.mission();
     const auto& res = proc.getResult();
@@ -1427,7 +1606,7 @@ void MeterPanel::paintVu (juce::Graphics& g, juce::Rectangle<int> area)
 void MeterPanel::paint (juce::Graphics& g)
 {
     using namespace ui;
-    g.setColour (kPanel); g.fillRoundedRectangle (getLocalBounds().toFloat(), 6.0f);
+    drawPanelSurface (g, getLocalBounds().toFloat(), kPanel, kAccent);
     auto r = getLocalBounds().reduced (10, 8);
     r.removeFromBottom (30); // footer controls
     const bool isJa = proc.isJapanese();
