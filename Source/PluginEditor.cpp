@@ -38,7 +38,7 @@ void drawPill (juce::Graphics& g, juce::Rectangle<float> r, const juce::String& 
 void drawEyebrow (juce::Graphics& g, juce::Rectangle<int> r, const juce::String& text)
 {
     g.setColour (ui::kMuted);
-    g.setFont (ui::uiFont (9.5f, true));
+    g.setFont (ui::uiFont (10.5f, true));
     g.drawText (text.toUpperCase(), r, juce::Justification::centredLeft);
 }
 }
@@ -1091,7 +1091,7 @@ void CleanupView::paint (juce::Graphics& g)
     g.setColour (kText); g.setFont (uiFont (17.0f, true));
     g.drawText (cl::kDynamicEdition ? "DYNAMIC CLEANUP LAB" : "CLEANUP LAB",
                 h.removeFromLeft (cl::kDynamicEdition ? 278 : 156), juce::Justification::centredLeft);
-    g.setColour (kMuted); g.setFont (uiFont (9.5f));
+    g.setColour (kMuted); g.setFont (uiFont (10.5f));
     g.drawText ("JPK  /  MIX TRAINING", h.removeFromLeft (130), juce::Justification::centredLeft);
 
     paintMissionCard (g, cardArea);
@@ -1147,23 +1147,23 @@ void CleanupView::paintMissionCard (juce::Graphics& g, juce::Rectangle<int> area
     auto right = area.reduced (12, 8).removeFromRight (330);
     g.setColour (kLine); g.drawVerticalLine (right.getX() - 8, (float) area.getY() + 12.0f, (float) area.getBottom() - 12.0f);
     drawEyebrow (g, right.removeFromTop (14), tr ("素材とモニター", "SOURCE & MONITOR"));
-    g.setColour (kMuted); g.setFont (uiFont (9.5f, true));
+    g.setColour (kMuted); g.setFont (uiFont (10.5f, true));
     g.drawText (tr ("素材", "SOURCE"), right.removeFromTop (12), juce::Justification::centredLeft);
     right.removeFromTop (26); // source selector row
     right.removeFromTop (3);
-    g.setColour (kMuted); g.setFont (uiFont (9.5f, true));
+    g.setColour (kMuted); g.setFont (uiFont (10.5f, true));
     g.drawText (tr ("聴き比べ", "A/B MONITOR"), right.removeFromTop (12), juce::Justification::centredLeft);
     right.removeFromTop (26); // monitor buttons
     right.removeFromTop (3);
-    auto actions = right.removeFromTop (26); // level match + hints
+    right.removeFromTop (26); // level match + hints
     right.removeFromTop (3);
     auto progress = right.removeFromTop (16);
     const int total = (int) cl::missions().size();
     int passed = 0;
     for (int i = 0; i < total; ++i) if (proc.isPassed (i)) ++passed;
-    g.setColour (kMuted); g.setFont (uiFont (9.0f, true));
+    g.setColour (kMuted); g.setFont (uiFont (10.5f, true));
     g.drawText (tr ("進捗", "PROGRESS"), progress.removeFromLeft (48), juce::Justification::centredLeft);
-    g.setColour (kText); g.setFont (uiFont (9.5f, true));
+    g.setColour (kText); g.setFont (uiFont (10.5f, true));
     g.drawText (juce::String (passed) + " / " + juce::String (total), progress.removeFromRight (42), juce::Justification::centredRight);
     auto bar = progress.reduced (3, 5).toFloat();
     g.setColour (kLine); g.fillRoundedRectangle (bar, 2.0f);
@@ -1177,7 +1177,7 @@ void CleanupView::paintMissionCard (juce::Graphics& g, juce::Rectangle<int> area
     {
         const auto status = res.pass ? tr ("PASS", "PASS") : tr ("IN PROGRESS", "IN PROGRESS");
         drawPill (g, juce::Rectangle<float> ((float) area.getX() + 16.0f, (float) area.getBottom() - 22.0f, 94.0f, 16.0f),
-                  status, res.pass ? kPass : kAccent, uiFont (9.0f, true));
+                  status, res.pass ? kPass : kAccent, uiFont (10.5f, true));
     }
 }
 
