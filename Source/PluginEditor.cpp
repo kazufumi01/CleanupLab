@@ -47,7 +47,7 @@ void SpectrumView::paint (juce::Graphics& g)
     const bool isJa = proc.isJapanese();
 
     // grid
-    g.setFont (uiFont (10.0f));
+    g.setFont (uiFont (10.5f));
     for (double f : { 20.0, 50.0, 100.0, 200.0, 500.0, 1000.0, 2000.0, 5000.0, 10000.0, 20000.0 })
     {
         const float x = xForFreq (f);
@@ -179,7 +179,7 @@ void SpectrumView::paint (juce::Graphics& g)
         const float s2 = (hoverNode == kDynNode0 + k) ? 11.0f : 10.0f;
         dia.addQuadrilateral (pos.x, pos.y - s2, pos.x + s2, pos.y, pos.x, pos.y + s2, pos.x - s2, pos.y);
         g.setColour (d.on ? kGold : kMuted); g.fillPath (dia);
-        g.setColour (juce::Colours::black); g.setFont (uiFont (10.0f, true));
+        g.setColour (juce::Colours::black); g.setFont (uiFont (10.5f, true));
         g.drawText ("D" + juce::String (k + 1), juce::Rectangle<float> (pos.x - 10, pos.y - 7, 20, 14), juce::Justification::centred);
     }
     for (int node : { (int) kHpfNode, (int) kLpfNode })
@@ -979,6 +979,27 @@ void CleanupView::paintMissionCard (juce::Graphics& g, juce::Rectangle<int> area
     mon.removeFromTop (32);
     g.setColour (kMuted); g.setFont (uiFont (11.0f, true));
     g.drawText (tr ("聴く（切り替えて比べる）", "Listen (switch to compare)"), mon.removeFromTop (18), juce::Justification::centredLeft);
+
+    // Course progress: a compact, persistent status cue that does not reveal mission answers.
+    auto progress = area.reduced (10, 8).removeFromRight (330);
+    progress.removeFromTop (128);
+    int passed = 0;
+    const int total = (int) cl::missions().size();
+    for (int i = 0; i < total; ++i)
+        if (proc.isPassed (i)) ++passed;
+    auto progressLabel = progress.removeFromTop (13);
+    g.setColour (kMuted);
+    g.setFont (uiFont (10.5f, true));
+    g.drawText (tr ("学習の進捗", "Course progress") + "   " + juce::String (passed) + " / " + juce::String (total),
+                progressLabel, juce::Justification::centredLeft);
+    auto progressBar = progress.removeFromTop (5).toFloat();
+    g.setColour (kLine);
+    g.fillRoundedRectangle (progressBar, 2.5f);
+    if (total > 0)
+    {
+        g.setColour (kPass);
+        g.fillRoundedRectangle (progressBar.withWidth (progressBar.getWidth() * (float) passed / (float) total), 2.5f);
+    }
 }
 
 juce::String CleanupView::criteriaText() const { return cltext::criteriaText (proc); }   // text lives in CoachText.cpp
@@ -1007,7 +1028,7 @@ void CleanupView::paintToolHeaders (juce::Graphics& g)
     {
         // gain reduction meter (0 … 24 dB, grows downwards) with the Range marker
         auto ga = grArea;
-        g.setColour (kMuted); g.setFont (uiFont (9.5f, true));
+        g.setColour (kMuted); g.setFont (uiFont (10.5f, true));
         g.drawText ("GR", ga.removeFromTop (14), juce::Justification::centred);
         auto m = ga.withTrimmedBottom (2);
         g.setColour (kLine); g.fillRoundedRectangle (m.toFloat(), 3.0f);
@@ -1016,28 +1037,28 @@ void CleanupView::paintToolHeaders (juce::Graphics& g)
         g.setColour (juce::Colours::orange);
         g.fillRect (m.toFloat().withHeight (m.getHeight() * juce::jlimit (0.0f, 1.0f, grDb / 24.0f)));
         g.setColour (kGold); g.fillRect ((float) m.getX(), m.getY() + m.getHeight() * juce::jlimit (0.0f, 1.0f, range / 24.0f) - 1.0f, (float) m.getWidth(), 2.0f);
-        g.setColour (kText); g.setFont (uiFont (9.5f));
+        g.setColour (kText); g.setFont (uiFont (10.5f));
         g.drawText (juce::String (grDb, 1), m.withTrimmedTop (m.getHeight() - 14), juce::Justification::centred);
     }
     header (gateArea, tr ("ゲート／エキスパンダー", "Gate / expander"));
     if (! gateGrArea.isEmpty())
     {
         auto ga = gateGrArea;
-        g.setColour (kMuted); g.setFont (uiFont (9.5f, true));
+        g.setColour (kMuted); g.setFont (uiFont (10.5f, true));
         g.drawText ("GR", ga.removeFromTop (14), juce::Justification::centred);
         auto m = ga.withTrimmedBottom (2);
         g.setColour (kLine); g.fillRoundedRectangle (m.toFloat(), 3.0f);
         const float grDb = proc.getGateReduction();
         g.setColour (juce::Colours::orange);
         g.fillRect (m.toFloat().withHeight (m.getHeight() * juce::jlimit (0.0f, 1.0f, grDb / 60.0f)));
-        g.setColour (kText); g.setFont (uiFont (9.5f));
+        g.setColour (kText); g.setFont (uiFont (10.5f));
         g.drawText (juce::String (grDb, 0), m.withTrimmedTop (m.getHeight() - 14), juce::Justification::centred);
     }
     header (resoArea, tr ("レゾナンスサプレッサー", "Resonance suppressor"));
     if (! resoGrArea.isEmpty())
     {
         auto ga = resoGrArea;
-        g.setColour (kMuted); g.setFont (uiFont (9.5f, true));
+        g.setColour (kMuted); g.setFont (uiFont (10.5f, true));
         g.drawText ("GR", ga.removeFromTop (14), juce::Justification::centred);
         auto m = ga.withTrimmedBottom (2);
         g.setColour (kLine); g.fillRoundedRectangle (m.toFloat(), 3.0f);
@@ -1046,7 +1067,7 @@ void CleanupView::paintToolHeaders (juce::Graphics& g)
         g.setColour (juce::Colours::orange);
         g.fillRect (m.toFloat().withHeight (m.getHeight() * juce::jlimit (0.0f, 1.0f, grDb / 24.0f)));
         g.setColour (kGold); g.fillRect ((float) m.getX(), m.getY() + m.getHeight() * juce::jlimit (0.0f, 1.0f, range / 24.0f) - 1.0f, (float) m.getWidth(), 2.0f);
-        g.setColour (kText); g.setFont (uiFont (9.5f));
+        g.setColour (kText); g.setFont (uiFont (10.5f));
         g.drawText (juce::String (grDb, 1), m.withTrimmedTop (m.getHeight() - 14), juce::Justification::centred);
     }
     if (t.nBands == 0 && ! t.hpf && ! t.lpf && t.nDyn == 0 && ! t.gate && ! t.reso)
@@ -1317,7 +1338,7 @@ void CleanupView::paintResultPanel (juce::Graphics& g, juce::Rectangle<int> area
             g.setColour (e > 0.5f ? kDirty : (e < -1.0f ? kWarn : kMuted));
             if (e >= 0) g.fillRect (x + 1, mid - hgt, bw - 2, hgt); else g.fillRect (x + 1, mid, bw - 2, hgt);
         }
-        g.setColour (kMuted); g.setFont (uiFont (9.5f));
+        g.setColour (kMuted); g.setFont (uiFont (10.5f));
         g.drawText (tr ("帯域ごと：上＝汚れが残る　下＝削りすぎ", "per band: up = problem left, down = over-cut"), r.removeFromTop (13), juce::Justification::centredLeft);
     }
 
@@ -1380,7 +1401,7 @@ void MeterPanel::paintVu (juce::Graphics& g, juce::Rectangle<int> area)
     auto angleFor = [] (float vu) { // −20 … +3 VU mapped on the classic non-linear (voltage) scale
         const float v = std::pow (10.0f, vu / 20.0f), v0 = std::pow (10.0f, -20.0f / 20.0f), v1 = std::pow (10.0f, 3.0f / 20.0f);
         return juce::jmap ((v - v0) / (v1 - v0), -0.85f, 0.85f); };
-    g.setFont (ui::uiFont (9.5f, true));
+    g.setFont (ui::uiFont (10.5f, true));
     for (float vu : { -20.0f, -10.0f, -7.0f, -5.0f, -3.0f, -2.0f, -1.0f, 0.0f, 1.0f, 2.0f, 3.0f })
     {
         const float a = angleFor (vu);
@@ -1399,7 +1420,7 @@ void MeterPanel::paintVu (juce::Graphics& g, juce::Rectangle<int> area)
     g.drawLine ({ c + juce::Point<float> (std::sin (a), -std::cos (a)) * 20.0f, c + juce::Point<float> (std::sin (a), -std::cos (a)) * (rad - 4.0f) }, 1.6f);
     const int mon = (int) proc.apvts.getRawParameterValue (pid::monitor)->load();
     static const char* names[4] { "Clean", "Dirty", "Processed", "Processed" };
-    g.setFont (ui::uiFont (9.5f)); g.setColour (juce::Colour (0xff555555));
+    g.setFont (ui::uiFont (10.5f)); g.setColour (juce::Colour (0xff555555));
     g.drawText (names[juce::jlimit (0, 3, mon)], area.reduced (6, 4), juce::Justification::bottomRight);
 }
 
@@ -1452,7 +1473,7 @@ void MeterPanel::paint (juce::Graphics& g)
         }
     }
     r.removeFromTop (4);
-    g.setColour (kMuted); g.setFont (uiFont (9.5f));
+    g.setColour (kMuted); g.setFont (uiFont (10.5f));
     g.drawFittedText (juce::String::fromUTF8 (isJa ? "オレンジ枠＝Dirty が Clean より 0.5dB 以上大きいメーター。Peak/RMS/帯域は dBFS、LUFS は K 特性。"
                                                    : "Orange frame = Dirty reads 0.5 dB+ above Clean. Peak/RMS/bands in dBFS, LUFS K-weighted."),
                       r, juce::Justification::topLeft, 3);

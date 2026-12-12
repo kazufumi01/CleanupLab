@@ -18,7 +18,7 @@ const juce::Colour kWarn    (0xff6fa0ff);   // over-cut / programme change
 const juce::Colour kPass    (0xff7bd88f);
 const juce::Colour kGold    (0xffe8c15a);
 
-constexpr float kTextScale = 1.15f;   // all UI text a bit larger than the other Lab plugins
+constexpr float kTextScale = 1.20f;   // all UI text a bit larger than the other Lab plugins
 
 inline juce::Font uiFont (float s, bool bold = false)
 {

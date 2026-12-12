@@ -6,7 +6,7 @@
 ## 現在地（手動/AI更新欄）
 - 最終更新：2026-12-12 Claude（Opus 5.5）2本に分割＋レゾナンスサプレッサー
 - バージョン（CMakeLists.txt）：0.2.1（0.2.0 から文章を CoachText.cpp に分けただけ。動作は同じ。インストール済みは 0.2.0）
-- UI デザインは GPT／Gemini に `ui-design` ブランチで引き継ぎ中（UI_HANDOFF.md）。その間 PluginEditor.* は触らない。中身は main で続ける
+- UI デザイン：GPT が `ui-design` ブランチで段階2を実施（PluginEditor.h/.cpp）。文字スケールを1.20へ、全体進捗表示を追加。段階3の `UI_NOTES.md` 作成済み。main には未反映。ローカルビルド・auval・DAW実機・スクリーンショット確認は未実施。
 - ビルド・auval：build.sh で両方（Cln1 / Dcl1）。DAW 実機での試聴は未確認。Windows 未確認。
 - 済んだこと（直近）：
   - 分割：CL_DYNAMIC（CleanDSP.h）で章・道具・パラメーターを切り替え。仕様は SPEC.md「2本に分割」
