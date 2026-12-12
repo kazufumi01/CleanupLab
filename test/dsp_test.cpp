@@ -86,6 +86,66 @@ static void report (const char* name, const ScoreResult& r)
                  name, (int) r.valid, r.analysedSeconds, r.beforeScore, r.score, r.residualDb, r.overDb);
 }
 
+static GateMeasure::Result runGate (const DirtSpec& spec, const ChainParams& p, int var, double seconds)
+{
+    const double fs = 48000.0; const int blk = 512;
+    static StemSynth demo; static bool ready = false;
+    if (! ready) { demo.prepare (fs); ready = true; }
+    demo.setVariation (var); demo.resetPosition();
+    DirtEngine dirt; dirt.prepare (fs); dirt.apply (spec);
+    CleanChain chain; chain.prepare (fs);
+    GateMeasure gm; gm.prepare (fs);
+    juce::AudioBuffer<float> buf (2, blk), clean (2, blk), dirty (2, blk);
+    std::vector<float> mc (blk), md (blk), mp (blk);
+    const int st = spec.items[0].category;
+    for (int b = 0; b < (int) (seconds * fs / blk); ++b)
+    {
+        float L[4], R[4];
+        for (int i = 0; i < blk; ++i) { demo.getSampleFrame (i, L, R); buf.setSample (0, i, L[st]); buf.setSample (1, i, R[st]); }
+        demo.advance (blk);
+        clean.makeCopyOf (buf); dirt.process (buf); dirty.makeCopyOf (buf);
+        chain.process (buf, p);
+        for (int i = 0; i < blk; ++i)
+        {
+            mc[(size_t) i] = 0.5f * (clean.getSample (0, i) + clean.getSample (1, i));
+            md[(size_t) i] = 0.5f * (dirty.getSample (0, i) + dirty.getSample (1, i));
+            mp[(size_t) i] = 0.5f * (buf.getSample (0, i) + buf.getSample (1, i));
+        }
+        gm.process (mc.data(), md.data(), mp.data(), blk);
+    }
+    return gm.read();
+}
+
+static void gateCalib()
+{
+    std::printf ("\n== gate missions: best gap reduction within limits ==\n");
+    for (const char* code : { "4-1", "4-2" })
+    {
+        int mi = 0; for (int i = 0; i < (int) missions().size(); ++i) if (juce::String (missions()[(size_t) i].code) == code) mi = i;
+        const auto& m = missions()[(size_t) mi];
+        for (uint32_t seed = 1; seed <= 2; ++seed)
+            for (int var : { 0, 3 })
+            {
+                auto sp = makeMissionDirt (mi, seed);
+                for (float ratio : { 20.0f, 3.0f })
+                {
+                    float best = -1; char bestCfg[96] = "none"; float bh = 0, bt = 0;
+                    for (float thr = -36.0f; thr <= -20.0f; thr += 2.0f)
+                        for (float rel : { 100.0f, 250.0f, 500.0f })
+                            for (float hold : { 20.0f, 60.0f })
+                            {
+                                ChainParams g; g.gate.on = true; g.gate.thrDb = thr; g.gate.ratio = ratio; g.gate.rangeDb = ratio > 10.0f ? 40.0f : 18.0f;
+                                g.gate.atkMs = 0.5f; g.gate.holdMs = hold; g.gate.relMs = rel;
+                                auto r = runGate (sp, g, var, 8.0);
+                                if (r.hitRms <= m.maxDamageDb && r.tailRms <= m.passScore && r.gapReductionDb > best)
+                                { best = r.gapReductionDb; bh = r.hitRms; bt = r.tailRms; std::snprintf (bestCfg, sizeof bestCfg, "thr %.0f rel %.0f hold %.0f", thr, rel, hold); }
+                            }
+                    std::printf (" %s seed%u var%d ratio %4.0f: best gap %5.1f (hit %.2f tail %.2f) %s   [target %.0f]\n", code, seed, var, ratio, best, bh, bt, bestCfg, m.targetDb);
+                }
+            }
+    }
+}
+
 static void dynCalib()
 {
     // ===== Dynamic missions calibration =====
@@ -130,6 +190,7 @@ static void dynCalib()
 int main()
 {
     if (std::getenv ("CL_DYN")) { dynCalib(); return 0; }
+    if (std::getenv ("CL_GATE")) { gateCalib(); return 0; }
     int fails = 0;
     auto expect = [&] (bool ok, const char* what) { if (! ok) { std::printf ("  FAIL: %s\n", what); ++fails; } };
 

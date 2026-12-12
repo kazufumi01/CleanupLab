@@ -131,8 +131,17 @@ int main (int argc, char** argv)
         set (pid::source, 1.0f);
     }
 
+    // 4-1 gate
+    proc.setMission (idx ("4-1"));
+    set ("gThr", -28.0f); set ("gAtk", 0.5f); set ("gHold", 40.0f); set ("gRel", 100.0f);
+    runAudio (proc, 6.0); shot (proc, dir, "m41_gate");
+    // 2-6 restraint: answer "leave it"
+    proc.setMission (idx ("2-6"));
+    runAudio (proc, 2.0); shot (proc, dir, "m26_question");
+    proc.chooseMethod (0);
+    runAudio (proc, 4.0); shot (proc, dir, "m26_answered");
     // free practice: tabs
-    proc.setMission (idx ("4-2"));
+    proc.setMission (idx ("9-2"));
     runAudio (proc, 3.0); shot (proc, dir, "m42_free");
     return 0;
 }

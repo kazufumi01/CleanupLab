@@ -146,7 +146,7 @@ struct PassFilter
 
 //==============================================================================
 // Dirt (the problems injected into the clean signal)
-enum class DirtType : int { None = 0, Rumble, Hiss, Peak, Hum, DynPeak };
+enum class DirtType : int { None = 0, Rumble, Hiss, Peak, Hum, DynPeak, Bleed };
 
 struct DirtItem
 {
@@ -175,7 +175,8 @@ public:
     {
         fs = sampleRate;
         envCoef = std::exp (-1.0 / (2.0 * fs));
-        env = 0.0;
+        slowCoef = std::exp (-1.0 / (10.0 * fs));
+        env = 0.0; slowEnv = 0.0;
         for (auto& p : peaks) p.reset();
         for (auto& f : noiseFilt) f.reset();
         for (auto& b : dynSc) b.reset();
@@ -194,6 +195,7 @@ public:
             else if (it.type == DirtType::DynPeak) { peaks[(size_t) i].k = rbjPeak (fs, it.freq, it.q, 0.0); dynSc[(size_t) i].k = rbjBandPass (fs, it.freq, std::max (1.0f, it.q)); }
             else if (it.type == DirtType::Rumble) { noiseFilt[(size_t) i].set (fs, it.freq, 3, false); noiseNorm[(size_t) i] = 1.0f / (float) std::sqrt (2.0 * it.freq / fs); }
             else if (it.type == DirtType::Hiss)   { noiseFilt[(size_t) i].set (fs, it.freq, 1, true);  noiseNorm[(size_t) i] = 1.0f / (float) std::sqrt (std::max (0.05, 1.0 - 2.0 * it.freq / fs)); }
+            else if (it.type == DirtType::Bleed)  { noiseFilt[(size_t) i].set (fs, it.freq, 1, true);  noiseNorm[(size_t) i] = 1.0f / (float) std::sqrt (std::max (0.05, 1.0 - 2.0 * it.freq / fs)); }
         }
     }
 
@@ -237,7 +239,9 @@ public:
             for (int c = 0; c < nCh; ++c) { const double v = buf.getSample (c, i); p += v * v; }
             p /= std::max (1, nCh);
             env = envCoef * env + (1.0 - envCoef) * p;
+            slowEnv = slowCoef * slowEnv + (1.0 - slowCoef) * p;
             const float progRms = (float) std::sqrt (env + 1.0e-12);
+            const float slowRms = (float) std::sqrt (slowEnv + 1.0e-12);
 
             float add[2] { 0.0f, 0.0f };
             for (int d = 0; d < kMaxDirt; ++d)
@@ -253,6 +257,13 @@ public:
                 {
                     for (int c = 0; c < 2; ++c)
                         add[c] += noiseFilt[(size_t) d].process (c, rng.nextFloat() * 2.0f - 1.0f) * noiseNorm[(size_t) d] * 1.732f * lvl;
+                }
+                else if (it.type == DirtType::Bleed)
+                {
+                    // steady floor (follows the programme only over ~10 s, so it stays put in the gaps)
+                    const float lb = slowRms * juce::Decibels::decibelsToGain (it.gainDb);
+                    for (int c = 0; c < 2; ++c)
+                        add[c] += noiseFilt[(size_t) d].process (c, rng.nextFloat() * 2.0f - 1.0f) * noiseNorm[(size_t) d] * 1.732f * lb;
                 }
                 else if (it.type == DirtType::Hum)
                 {
@@ -284,7 +295,7 @@ public:
     }
 
 private:
-    double fs = 48000.0, envCoef = 0.999, env = 0.0, humPhase = 0.0;
+    double fs = 48000.0, envCoef = 0.999, env = 0.0, humPhase = 0.0, slowCoef = 0.9999, slowEnv = 0.0;
     DirtSpec spec;
     std::array<Biquad, kMaxDirt> peaks;
     std::array<PassFilter, kMaxDirt> noiseFilt;
@@ -349,6 +360,8 @@ struct ChainParams
     std::array<float, kNumBands> bQ { 1, 1, 1, 1, 1, 1 };
     struct Dyn { bool on = false; int type = 0; float freq = 3000.0f, q = 2.0f, thrDb = -30.0f, ratio = 4.0f, rangeDb = 12.0f, atkMs = 5.0f, relMs = 80.0f; };
     std::array<Dyn, 2> dyn {};   // type 0: bell, 1: high shelf (de-esser)
+    struct Gate { bool on = false; float thrDb = -40.0f, rangeDb = 40.0f, ratio = 20.0f, atkMs = 1.0f, holdMs = 20.0f, relMs = 100.0f; };
+    Gate gate {};                // ratio ≥ 20 behaves as a gate, lower ratios as a downward expander
 };
 static constexpr int kNumDyn = 2;
 
@@ -365,7 +378,10 @@ public:
         for (auto& b : dynSc) b.reset();
         dynEnv.fill (0.0); dynGr.fill (0.0f);
         for (auto& g : grOut) g.store (0.0f);
+        gateEnv = 0.0; gateGainDb = 0.0; gateHold = 0; gateGrOut.store (0.0f);
     }
+
+    float gateReduction() const { return gateGrOut.load(); }
 
     /** HPF → 6 bells → 2 dynamic bands → LPF. */
     void process (juce::AudioBuffer<float>& buf, const ChainParams& target)
@@ -373,6 +389,12 @@ public:
         const int nCh = std::min (2, buf.getNumChannels()), n = buf.getNumSamples();
         if (first) { cur = target; first = false; updateCoeffs(); }
         std::array<float, kNumDyn> grBlockMax {};
+        float gateGrMax = 0.0f;
+        const auto& gt = target.gate;
+        const double gEnvRel = std::exp (-1.0 / (0.005 * fs));
+        const double gAtk = 1.0 - std::exp (-1.0 / (std::max (0.05f, gt.atkMs) * 0.001 * fs));
+        const double gRel = 1.0 - std::exp (-1.0 / (std::max (1.0f, gt.relMs) * 0.001 * fs));
+        const int holdSamples = (int) (std::max (0.0f, gt.holdMs) * 0.001 * fs);
         for (int start = 0; start < n; start += kSub)
         {
             smoothToward (target);
@@ -381,9 +403,24 @@ public:
             for (int i = 0; i < len; ++i)
             {
                 float v[2] { 0.0f, 0.0f };
+                float gateGain = 1.0f;
+                if (gt.on)
+                {
+                    double pk = 0.0;
+                    for (int c = 0; c < nCh; ++c) pk = std::max (pk, (double) std::abs (buf.getSample (c, start + i)));
+                    gateEnv = pk > gateEnv ? pk : gateEnv * gEnvRel;
+                    const double lvl = 20.0 * std::log10 (gateEnv + 1.0e-9);
+                    double tgt = 0.0;
+                    if (lvl >= gt.thrDb) gateHold = holdSamples;
+                    else if (gateHold > 0) --gateHold;
+                    else tgt = -std::min ((double) gt.rangeDb, (gt.thrDb - lvl) * (std::max (1.0f, gt.ratio) - 1.0));
+                    gateGainDb += (tgt > gateGainDb ? gAtk : gRel) * (tgt - gateGainDb);
+                    gateGain = (float) std::pow (10.0, gateGainDb / 20.0);
+                    gateGrMax = std::max (gateGrMax, (float) -gateGainDb);
+                }
                 for (int c = 0; c < nCh; ++c)
                 {
-                    float x = buf.getSample (c, start + i);
+                    float x = buf.getSample (c, start + i) * gateGain;
                     if (cur.hpfOn) x = hpf.process (c, x);
                     for (int b = 0; b < kNumBands; ++b) if (cur.bOn[(size_t) b]) x = bells[(size_t) b].process (c, x);
                     v[c] = x;
@@ -412,6 +449,8 @@ public:
             }
         }
         for (int k = 0; k < kNumDyn; ++k) grOut[(size_t) k].store (cur.dyn[(size_t) k].on ? grBlockMax[(size_t) k] : 0.0f);
+        gateGrOut.store (gt.on ? gateGrMax : 0.0f);
+        if (! gt.on) { gateGainDb = 0.0; gateEnv = 0.0; gateHold = 0; }
     }
 
     /** Current gain reduction of each dynamic band (dB, positive = cut). */
@@ -492,6 +531,67 @@ private:
     std::array<double, kNumDyn> dynEnv {}, atkCoef { 0.1, 0.1 }, relCoef { 0.01, 0.01 };
     std::array<float, kNumDyn> dynGr {};
     std::array<std::atomic<float>, kNumDyn> grOut {};
+    double gateEnv = 0.0, gateGainDb = 0.0;
+    int gateHold = 0;
+    std::atomic<float> gateGrOut { 0.0f };
+};
+
+//==============================================================================
+/** Measures gating in 10 ms blocks of the clean signal: gaps (silent in the clean signal), hits (loud) and tails (in between).
+    Gap: how much the noise floor dropped (Dirty vs Processed). Hits / tails: how much the programme changed (Processed vs Clean). */
+class GateMeasure
+{
+public:
+    void prepare (double sampleRate) { fs = sampleRate; blockLen = std::max (32, (int) std::round (fs * 0.01)); requestReset(); }
+    void requestReset() { resetFlag = true; }
+
+    void process (const float* clean, const float* dirty, const float* proc, int n)
+    {
+        if (resetFlag.exchange (false))
+        {
+            for (auto* a : { &gapD, &gapP, &hitN, &hitSq, &tailN, &tailSq, &tailSum }) a->store (0.0);
+            eC = eD = eP = 0.0; cnt = 0; maxC = 0.0;
+        }
+        for (int i = 0; i < n; ++i)
+        {
+            eC += (double) clean[i] * clean[i]; eD += (double) dirty[i] * dirty[i]; eP += (double) proc[i] * proc[i];
+            if (++cnt >= blockLen)
+            {
+                const double c = eC / cnt, d = eD / cnt, p = eP / cnt;
+                maxC = std::max (maxC * 0.99995, c);                       // slowly decaying loudest block
+                if (maxC > 1.0e-10)
+                {
+                    const double rel = 10.0 * std::log10 ((c + 1.0e-20) / maxC);
+                    if (rel < -50.0) { gapD.store (gapD.load() + d); gapP.store (gapP.load() + p); }
+                    else
+                    {
+                        const double e = 10.0 * std::log10 ((p + 1.0e-20) / (c + 1.0e-20));
+                        if (rel > -20.0) { hitN.store (hitN.load() + 1.0); hitSq.store (hitSq.load() + e * e); }
+                        else             { tailN.store (tailN.load() + 1.0); tailSq.store (tailSq.load() + e * e); tailSum.store (tailSum.load() + e); }
+                    }
+                }
+                eC = eD = eP = 0.0; cnt = 0;
+            }
+        }
+    }
+
+    struct Result { bool valid = false; float gapReductionDb = 0, hitRms = 0, tailRms = 0, tailMean = 0; };
+    Result read() const
+    {
+        Result r;
+        const double gd = gapD.load(), gp = gapP.load(), hn = hitN.load(), tn = tailN.load();
+        if (gd > 0.0) r.gapReductionDb = (float) (10.0 * std::log10 ((gd + 1.0e-20) / (gp + gd * 1.0e-6)));
+        if (hn > 0.0) r.hitRms = (float) std::sqrt (hitSq.load() / hn);
+        if (tn > 0.0) { r.tailRms = (float) std::sqrt (tailSq.load() / tn); r.tailMean = (float) (tailSum.load() / tn); }
+        r.valid = gd > 0.0 && hn >= 20.0;
+        return r;
+    }
+
+private:
+    double fs = 48000.0, eC = 0, eD = 0, eP = 0, maxC = 0;
+    int blockLen = 480, cnt = 0;
+    std::atomic<bool> resetFlag { true };
+    std::atomic<double> gapD { 0 }, gapP { 0 }, hitN { 0 }, hitSq { 0 }, tailN { 0 }, tailSq { 0 }, tailSum { 0 };
 };
 
 //==============================================================================

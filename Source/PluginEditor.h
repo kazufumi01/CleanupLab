@@ -174,11 +174,17 @@ private:
     std::array<juce::TextButton, cl::kNumDyn> dynBtns;
     std::array<juce::Slider, 7> dynKnobs;           // Freq, Q, Thr, Range, Ratio, Atk, Rel
     std::array<juce::Label, 7> dynLabels;
-    std::array<juce::TextButton, 3> tabBtns;         // when not everything fits: Filters / Bells / Dynamic
+    std::array<juce::TextButton, 4> tabBtns;         // when not everything fits: Filters / Bells / Dynamic / Gate
     std::unique_ptr<BA> dynOnAtt;
     std::unique_ptr<CA> dynTypeAtt;
     std::array<std::unique_ptr<SA>, 7> dynAtts;
-    juce::Rectangle<int> dynArea, grArea;
+    juce::Rectangle<int> dynArea, grArea, gateArea, gateGrArea;
+    juce::ToggleButton gateOn;
+    std::array<juce::Slider, 6> gateKnobs;          // Thr, Range, Ratio, Atk, Hold, Rel
+    std::array<juce::Label, 6> gateLabels;
+    std::unique_ptr<BA> gateOnAtt;
+    std::array<std::unique_ptr<SA>, 6> gateAtts;
+    int lastPassedCount = -1;
 
     std::unique_ptr<CA> sourceAtt, hpfSlopeAtt, lpfSlopeAtt;
     std::unique_ptr<BA> hpfOnAtt, lpfOnAtt, bandOnAtt;

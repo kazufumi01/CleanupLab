@@ -7,9 +7,9 @@
 
 namespace cl
 {
-enum class Goal { MatchClean, ReduceNoise, DynMatch };
-enum class MethodQ { None, RumbleSlope, HumMethod, PeakWidth, MultiAnswer, MeterQuizLow, MeterQuizHigh, MultiAnswerDyn };
-enum class DirtKind { DynHarsh, DynSib, DynBoom, SubRumble, Rumble, HfNoise, Mud, Harsh, Hum, ShapedPeak, Free0, Free1 };
+enum class Goal { MatchClean, ReduceNoise, DynMatch, GateMatch };
+enum class MethodQ { None, RumbleSlope, HumMethod, PeakWidth, MultiAnswer, MeterQuizLow, MeterQuizHigh, MultiAnswerDyn, Restraint };
+enum class DirtKind { GateKick, GateSnare, Faint, DynHarsh, DynSib, DynBoom, SubRumble, Rumble, HfNoise, Mud, Harsh, Hum, ShapedPeak, Free0, Free1 };
 
 enum ToolBits { kToolHpf = 1, kToolLpf = 2 };
 
@@ -29,6 +29,8 @@ struct Mission
     MethodQ method;
     int nDyn = 0;       // dynamic bands available
     int dynType = -1;   // −1 free, 0 bell, 1 high shelf (de-esser)
+    bool gate = false;  // gate / expander available
+    // GateMatch: targetDb = noise drop in the gaps, maxDamageDb = change on the hits, passScore = allowed change on the tails (dB)
 };
 
 inline const std::vector<Mission>& missions()
@@ -97,6 +99,11 @@ inline const std::vector<Mission>& missions()
           "案ごとに「この案を保存」。3案そろうと、軽く取るなら・深く取るならどれが良いかを表示します。",
           "Press \"Save this answer\" for each. With all three saved, the table shows which suits a gentle or a deep reduction.",
           kToolHpf, 0, Goal::ReduceNoise, 6.0f, 1.0f, 0.0f, DirtKind::Rumble, MethodQ::MultiAnswer },
+        { "2-6", "取るべきノイズか判断する", "Should this noise be removed?",
+          "かすかな高域ノイズがある。処理するかどうかを先に決め、本体を変えない（この章は基準固定）", "There is faint HF noise. Decide first whether to treat it, and keep the source unchanged (fixed limits)",
+          "まず方法を選びます。Dirty と Clean を何度か切り替えて、曲の中で本当に聞こえるか確かめて。メーターの 14kHz< も見てみましょう。",
+          "Choose first. Switch Dirty/Clean a few times: can you actually hear it in the music? Check the 14 kHz< meter too.",
+          kToolLpf, 0, Goal::ReduceNoise, 0.0f, 0.3f, 0.0f, DirtKind::Faint, MethodQ::Restraint, 0, -1, true },
 
         { "3-1", "強い時だけ出る刺さり × ダイナミックEQ", "Harshness only when loud × dynamic EQ",
           "強く鳴った瞬間だけ出る 2.5〜4.5kHz の刺さりを、静かな所は変えずに取る",
@@ -123,14 +130,25 @@ inline const std::vector<Mission>& missions()
           "A static cut sized for the loud moments also cuts the quiet ones; sized for the quiet ones, the loud moments stay harsh. Compare the two columns.",
           0, 0, Goal::DynMatch, 2.5f, 0.6f, 0.0f, DirtKind::DynHarsh, MethodQ::MultiAnswerDyn, 0, 0 },
 
-        { "4-1", "自由練習：低域・高域", "Free: lows & highs",
+        { "4-1", "キックのかぶり × ゲート", "Kick bleed × gate",
+          "キックの隙間に聞こえるかぶりノイズを、ゲートで消す。アタックは削らない", "Silence the bleed heard between kick hits with a gate, without dulling the attack",
+          "① しきい値を上げていき、隙間で GR が深くなり、キックの瞬間だけ 0 に戻る位置へ ② Attack は速く（0.1〜1ms）③ Hold 20〜60ms・Release 100ms 前後で余韻を残す。素材は Demo のキック単体。",
+          "1) Raise the threshold until GR goes deep in the gaps and returns to 0 only on the hits  2) fast attack (0.1–1 ms)  3) hold 20–60 ms, release ~100 ms to keep the decay. Demo plays the kick alone.",
+          0, 0, Goal::GateMatch, 15.0f, 1.0f, 3.0f, DirtKind::GateKick, MethodQ::None, 0, -1, true },
+        { "4-2", "スネアの余韻 × エキスパンダー", "Snare tail × expander",
+          "スネアの余韻を切らずに、隙間のノイズを少しだけ下げる（深く切るより自然さ優先）", "Lower the noise in the gaps a little without chopping the snare's tail (natural over deep)",
+          "Ratio を 2〜4（エキスパンダー）、Range 6〜10dB でゆるく下げると、余韻は自然に残ります。Release は 100〜200ms。",
+          "Use ratio 2–4 (expander) and a 6–10 dB range to lower gently; the tail stays natural. Release 100–200 ms.",
+          0, 0, Goal::GateMatch, 4.0f, 1.0f, 1.0f, DirtKind::GateSnare, MethodQ::None, 0, -1, true },
+
+        { "9-1", "自由練習：低域・高域", "Free: lows & highs",
           "どの道具を使ってもよい", "Any tool allowed",
           "道具の選び方は 2章 を参考に。", "Use what you learned in chapter 2.",
-          kToolHpf | kToolLpf, 6, Goal::MatchClean, 0.0f, 0.0f, 75.0f, DirtKind::Free0, MethodQ::None, 2 },
-        { "4-2", "自由練習：EQ", "Free: EQ",
+          kToolHpf | kToolLpf, 6, Goal::MatchClean, 0.0f, 0.0f, 75.0f, DirtKind::Free0, MethodQ::None, 2, -1, true },
+        { "9-2", "自由練習：EQ", "Free: EQ",
           "どの道具を使ってもよい", "Any tool allowed",
           "山は1〜2個、ハムが混じることもあります。", "One or two peaks, sometimes hum as well.",
-          kToolHpf | kToolLpf, 6, Goal::MatchClean, 0.0f, 0.0f, 75.0f, DirtKind::Free1, MethodQ::None, 2 },
+          kToolHpf | kToolLpf, 6, Goal::MatchClean, 0.0f, 0.0f, 75.0f, DirtKind::Free1, MethodQ::None, 2, -1, true },
     };
     return m;
 }
@@ -147,12 +165,13 @@ inline Limits limitsFor (const Mission& m, int level)
 {
     level = juce::jlimit (0, 2, level);
     Limits l { m.targetDb, m.maxDamageDb, m.passScore };
-    if (m.method == MethodQ::RumbleSlope || m.method == MethodQ::MultiAnswer) return l; // the answer depends on the exact numbers
+    if (m.method == MethodQ::RumbleSlope || m.method == MethodQ::MultiAnswer || m.method == MethodQ::Restraint) return l; // the answer depends on the exact numbers
     switch (m.goal)
     {
         case Goal::ReduceNoise: { static const float t[3] { 0.6f, 0.8f, 1.0f }, d[3] { 2.0f, 1.5f, 1.0f }; l.target *= t[level]; l.maxDamage *= d[level]; break; }
         case Goal::MatchClean:  { static const float sub[3] { 15.0f, 8.0f, 0.0f }; l.passScore -= sub[level]; break; }
         case Goal::DynMatch:    { static const float t[3] { 1.6f, 1.3f, 1.0f }, d[3] { 2.5f, 1.6f, 1.0f }; l.target *= t[level]; l.maxDamage *= d[level]; break; }
+        case Goal::GateMatch:   { static const float t[3] { 0.6f, 0.8f, 1.0f }, d[3] { 2.0f, 1.5f, 1.0f }; l.target *= t[level]; l.maxDamage *= d[level]; l.passScore *= d[level]; break; }
     }
     return l;
 }
@@ -175,6 +194,9 @@ inline DirtSpec makeMissionDirt (int missionIdx, uint32_t seed)
     auto& it = s.items[0];
     switch (m.dirt)
     {
+        case DirtKind::GateKick:  it.type = DirtType::Bleed; it.category = 0; it.freq = logUni (1500.0f, 3000.0f); it.gainDb = -30.0f + r.nextFloat() * 4.0f; break;
+        case DirtKind::GateSnare: it.type = DirtType::Bleed; it.category = 2; it.freq = logUni (1500.0f, 3000.0f); it.gainDb = -32.0f + r.nextFloat() * 4.0f; break;
+        case DirtKind::Faint:     it.type = DirtType::Hiss;  it.freq = logUni (15000.0f, 17000.0f); it.gainDb = -48.0f + r.nextFloat() * 4.0f; break;
         case DirtKind::DynHarsh: it.type = DirtType::DynPeak; it.category = 3; it.freq = logUni (2500.0f, 4500.0f); it.gainDb = 8.0f + r.nextFloat() * 3.0f; it.q = logUni (2.0f, 4.0f); break;
         case DirtKind::DynSib:   it.type = DirtType::DynPeak; it.category = 4; it.freq = logUni (6000.0f, 9000.0f); it.gainDb = 8.0f + r.nextFloat() * 3.0f; it.q = logUni (1.5f, 2.5f); break;
         case DirtKind::DynBoom:  it.type = DirtType::DynPeak; it.category = 5; it.freq = logUni (90.0f, 160.0f);   it.gainDb = 10.0f + r.nextFloat() * 3.0f; it.q = logUni (2.0f, 3.0f); break;
@@ -224,6 +246,9 @@ inline std::array<MethodOption, 3> methodOptions (MethodQ q)
         case MethodQ::MeterQuizHigh: return {{ { "RMS の方が LUFS より大きく上がる", "RMS rises more than LUFS" },
                                                { "LUFS の方が RMS より大きく上がり、14kHz< がはっきり上がる", "LUFS rises more than RMS, and 14 kHz< clearly rises" },
                                                { "<40Hz だけが上がる", "Only <40 Hz rises" } }};
+        case MethodQ::Restraint: return {{ { "処理しない（このままでよい）", "Leave it (no treatment)" },
+                                           { "ハイカットで取る", "Remove it with a high cut" },
+                                           { "ゲートで取る", "Remove it with a gate" } }};
         case MethodQ::MultiAnswerDyn: return {{ { "案A ベル（固定）", "A: Static bell" },
                                                 { "案B ダイナミックEQ", "B: Dynamic EQ" },
                                                 { "案C ベル＋ダイナミック", "C: Bell + dynamic" } }};
@@ -242,6 +267,7 @@ inline int correctMethod (const Mission& m, const DirtSpec& s)
         case MethodQ::HumMethod:   return 0;
         case MethodQ::PeakWidth:   { const float q = s.items[0].q; return q < 2.0f ? 0 : (q < 5.0f ? 1 : 2); }
         case MethodQ::MeterQuizLow: case MethodQ::MeterQuizHigh: return 1;
+        case MethodQ::Restraint: return 0;
         case MethodQ::MultiAnswer: case MethodQ::MultiAnswerDyn: case MethodQ::None: default: return -1;
     }
 }
@@ -262,6 +288,9 @@ inline MethodOption methodExplanation (const Mission& m, const DirtSpec& s)
         case MethodQ::PeakWidth:
             return { "Q は山の幅に合わせます。広い山を狭い Q で取ると裾が残り、狭い共鳴を広い Q で取ると周りの音まで削れます。",
                      "Match Q to the width of the bump. A narrow Q leaves the skirts of a wide bump; a wide Q on a narrow resonance cuts its neighbours too." };
+        case MethodQ::Restraint:
+            return { "本体より 45dB 以上小さく、15kHz より上にあるノイズは、曲の中ではほぼ聞こえません。取ろうとすると、ハイカットなら本体の空気感、ゲートなら余韻まで削ってしまいます。「聞こえない汚れは触らない」のも大事な判断です。",
+                     "Noise 45 dB below the source and above 15 kHz is practically inaudible in the music. A high cut would dull the air, a gate would chop the tails. Leaving inaudible problems alone is a valid decision." };
         case MethodQ::MeterQuizLow:
             return { "LUFS は K 特性で約 38Hz 以下を強く減衰させるので、超低域ノイズにはほとんど反応しません。Peak・RMS・VU は重み付けがなく、物理的なエネルギーをそのまま数えます。Peak も数 dB 上がる＝聞こえない低域がヘッドルームを食っています。アナログ卓で VU だけを見ていると、聞こえない低域で針が振れて「音が大きい」と勘違いしやすいので注意。",
                      "LUFS (K-weighting) strongly attenuates below about 38 Hz, so it hardly reacts to sub-bass noise. Peak, RMS and VU are unweighted and count the physical energy. On an analog console watching only the VU, inaudible lows swing the needle and fool you into thinking the track is loud." };
@@ -273,7 +302,7 @@ inline MethodOption methodExplanation (const Mission& m, const DirtSpec& s)
 }
 
 /** Tools actually usable for a mission once the method has been chosen (choice = −1: not chosen yet). */
-struct ToolSet { bool hpf = false, lpf = false; int nBands = 0; int nDyn = 0; int lockedDynType = -1; int lockedSlope = -1; float lockedQ = 0.0f; };
+struct ToolSet { bool hpf = false, lpf = false, gate = false; int nBands = 0; int nDyn = 0; int lockedDynType = -1; int lockedSlope = -1; float lockedQ = 0.0f; };
 
 inline ToolSet toolsFor (const Mission& m, const DirtSpec& s, int choice)
 {
@@ -282,12 +311,13 @@ inline ToolSet toolsFor (const Mission& m, const DirtSpec& s, int choice)
     t.hpf = (m.tools & kToolHpf) != 0;
     t.lpf = (m.tools & kToolLpf) != 0;
     t.nBands = m.nBands >= 0 ? m.nBands : (int) s.items[0].q;
-    t.nDyn = m.nDyn; t.lockedDynType = m.dynType;
+    t.nDyn = m.nDyn; t.lockedDynType = m.dynType; t.gate = m.gate;
     switch (m.method)
     {
         case MethodQ::RumbleSlope: { static const int sl[3] { 1, 2, 3 }; t.lockedSlope = sl[juce::jlimit (0, 2, choice)]; break; }
         case MethodQ::HumMethod:   if (choice == 0) t.nBands = (int) s.items[0].q; else if (choice == 1) t.nBands = 1; else { t.nBands = 0; t.hpf = true; } break;
         case MethodQ::PeakWidth:   { static const float q[3] { 1.0f, 3.0f, 8.0f }; t.lockedQ = q[juce::jlimit (0, 2, choice)]; break; }
+        case MethodQ::Restraint: t.lpf = choice == 1; t.gate = choice == 2; break;
         case MethodQ::MultiAnswerDyn: t.nBands = (choice == 0 || choice == 2) ? 1 : 0; t.nDyn = (choice >= 1) ? 1 : 0; t.lockedDynType = 0; break;
         case MethodQ::MultiAnswer: if (choice == 0) { t.hpf = true; t.nBands = 0; } else { t.hpf = false; t.nBands = choice == 1 ? 1 : 3; } break;
         case MethodQ::None: default: break;
@@ -313,6 +343,9 @@ inline juce::String hintWhere (const Mission& m, const DirtSpec& s, bool ja)
         case DirtType::Hiss:
             return J ("サーッは 14kHz より上。右端で Dirty が Clean より上にある範囲の左端がカットオフの目安です。",
                       "The hiss lives above 14 kHz. The left edge of the area where Dirty sits above Clean is roughly your cutoff.");
+        case DirtType::Bleed:
+            return J ("ノイズは音と音の「隙間」で目立ちます。Dirty で、キック（スネア）が鳴っていない所の「サー」を聴いて。GR（ゲートの下げ幅）が隙間で深く、音の瞬間に 0 になるのが理想です。",
+                      "The noise shows in the gaps between hits. Listen to the hiss on Dirty when nothing is playing. Ideally GR is deep in the gaps and 0 on the hits.");
         case DirtType::Hum:
             return J ("ハムは 50Hz か 60Hz とその倍音。Dirty だけに出ている細いトゲを左から順に数えましょう。",
                       "Hum is 50 or 60 Hz plus its harmonics. Count the thin spikes that appear only on Dirty, from the left.");
@@ -352,6 +385,12 @@ inline juce::String hintValues (const Mission& m, const DirtSpec& s, bool ja)
                 + juce::String::fromUTF8 (ja ? "、量 −20dB、Q 80〜100" : ", gain −20 dB, Q 80–100");
             break;
         }
+        case DirtType::Bleed:
+            r = it.category == 2 ? juce::String::fromUTF8 (ja ? "答えの目安：しきい値 −34〜−30dB、Ratio 3、Range 10dB、Attack 1ms、Hold 20ms、Release 100ms"
+                                                              : "Answer guide: threshold −34 to −30 dB, ratio 3, range 10 dB, attack 1 ms, hold 20 ms, release 100 ms")
+                                 : juce::String::fromUTF8 (ja ? "答えの目安：しきい値 −34〜−26dB、Ratio 20（ゲート）、Range 40dB、Attack 0.5ms、Hold 20〜60ms、Release 100ms"
+                                                              : "Answer guide: threshold −34 to −26 dB, ratio 20 (gate), range 40 dB, attack 0.5 ms, hold 20–60 ms, release 100 ms");
+            break;
         case DirtType::Peak:
             r = juce::String::fromUTF8 (ja ? "答えの目安：周波数 " : "Answer guide: freq ") + fmtFreq (it.freq)
                 + juce::String::fromUTF8 (ja ? "、量 −" : ", gain −") + juce::String (it.gainDb, 1) + "dB, Q " + juce::String (it.q, 1);
@@ -379,6 +418,8 @@ inline juce::String explanationFor (const DirtSpec& s, int dynType, bool ja)
                                          "Why: rumble (HVAC, vibration, handling) is pitchless sub-bass. A low cut throws a whole band away, so keep the cutoff below the source's lowest note. Steeper slopes cut deeper while keeping the source.");
         case DirtType::Hiss:   return J ("解説：高域ノイズ（ヒス）は全帯域に広がるので完全には取れません。ハイカットは本体の空気感とのトレードオフ。耳で「サーッ」が気にならなくなる所で止めるのが実戦的です。",
                                          "Why: hiss spreads over the whole band, so it never fully goes away. A high cut trades against the source's air; stop where the hiss stops bothering you.");
+        case DirtType::Bleed:  return J ("解説：ゲートは「しきい値より小さい音を下げる」道具。音と音の隙間のかぶりやノイズを消せます。ただし急に閉じると余韻まで切れるので、Hold と Release で閉じ方を決めます。余韻を自然に残したい時は、Ratio を下げたエキスパンダー（ゆるく下げる）が向いています。",
+                                         "Why: a gate turns down whatever falls below the threshold, removing bleed and noise between hits. Closing too fast chops the decay, so Hold and Release shape the close. For natural tails, an expander (lower ratio) lowers gently.");
         case DirtType::Hum:    return J ("解説：ハムは電源の周波数（50/60Hz）とその倍音の列。細く深いノッチ（Q 80 以上）を倍音ごとに置くと、間にある本体の音はほとんど残せます。",
                                          "Why: hum is the mains frequency (50/60 Hz) and its harmonic series. Narrow, deep notches (Q 80+) on each harmonic leave the music in between almost untouched.");
         case DirtType::Peak:   return J ("解説：共鳴（山）は狭い帯域の盛り上がり。ブーストして探し、同じ周波数・同じ幅（Q）・同じ量だけ削ると元に戻ります。削りすぎると音が痩せるので、量は「汚れと同じくらい」が目安です。",

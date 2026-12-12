@@ -22,7 +22,8 @@ static const char* lpfFreq  = "lpfFreq";
 static const char* lpfSlope = "lpfSlope";
 static const char* outGain  = "outGain";
 static const char* vuRef    = "vuRef";     // 0VU = 0:-18, 1:-14, 2:-20 dBFS (sine)
-static const char* matchLvl = "matchLvl";  // level-matched A/B: Processed is brought to the loudness of Dirty (appended after the dynamic bands)
+static const char* matchLvl = "matchLvl";
+// gate / expander (appended after matchLvl): gOn, gThr, gRange, gRatio, gAtk, gHold, gRel  // level-matched A/B: Processed is brought to the loudness of Dirty (appended after the dynamic bands)
 // dynamic bands: d1On, d1Type, d1Freq, d1Q, d1Thr, d1Ratio, d1Range, d1Atk, d1Rel (and d2…) — appended after vuRef
 }
 
@@ -37,6 +38,7 @@ struct MissionResult
     cl::Analyzer::NoiseResult noise;
     cl::ScoreResult match;
     cl::DynMeasure::Result dyn;
+    cl::GateMeasure::Result gate;
 };
 
 struct AnswerSlot
@@ -92,6 +94,10 @@ public:
     jpk::MeterBank& getMeters() { return meters; }
     float getGainReduction (int k) const { return chain.gainReduction (k); }
     float levelMatchGainDb() const { return levelMatch.gainDbForUi(); }
+    float getGateReduction() const { return chain.gateReduction(); }
+    // progress: missions passed (kept in the session and in the shared JPK settings file)
+    bool isPassed (int missionIdx) const;
+    void markPassed (int missionIdx);
     // practice material (message thread)
     jpk::SampleSource& getSamples() { return samples; }
     bool loadSample (const juce::File& f);
@@ -105,6 +111,8 @@ public:
     void setLevel (int l) { uiState.setProperty ("level", juce::jlimit (0, 2, l), nullptr); }
     cl::Limits limits() const { return cl::limitsFor (mission(), getLevel()); }
     float recentGrMax (int k) const { return grRecent[(size_t) juce::jlimit (0, cl::kNumDyn - 1, k)]; }
+    float recentGateGrMin() const { return gateRecentMin; }
+    float recentGateGrMax() const { return gateRecentMax; }
     bool isRevealed() const { return revealed; }
     void setRevealed (bool r) { revealed = r; }
 
@@ -127,6 +135,7 @@ private:
     cl::Analyzer analyzer;
     jpk::MeterBank meters;
     cl::DynMeasure dynMeasure;
+    cl::GateMeasure gateMeasure;
     MissionResult result;
     StemSynth demo;
     jpk::LevelMatch levelMatch;
@@ -141,9 +150,11 @@ private:
     std::atomic<bool> dirtPending { false }, analyzerResetPending { false };
     bool revealed = false;
     std::array<float, cl::kNumDyn> grRecent {};
+    float gateRecentMin = 0.0f, gateRecentMax = 0.0f;
 
     // tool limits for the audio thread
-    std::atomic<bool> allowHpf { true }, allowLpf { true };
+    std::atomic<bool> allowHpf { true }, allowLpf { true }, allowGate { true };
+    std::atomic<int> demoStem { -1 };   // −1 = full mix, 0..3 = one stem (gate missions)
     std::atomic<int> allowBands { cl::kNumBands }, lockSlope { -1 }, allowDyn { cl::kNumDyn }, lockDynType { -1 };
     std::atomic<float> lockQ { 0.0f };
 

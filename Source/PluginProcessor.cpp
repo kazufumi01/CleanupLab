@@ -1,5 +1,6 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
+#include "ScalingEditor.h"
 
 namespace
 {
@@ -77,6 +78,13 @@ juce::AudioProcessorValueTreeState::ParameterLayout CleanupProcessor::createLayo
         l.add (std::make_unique<AudioParameterFloat>  (ParameterID { dynId (k, "Rel"), 1 },   n + "Release", logRange (5.0f, 1000.0f), 80.0f, ms));
     }
     l.add (std::make_unique<AudioParameterBool> (ParameterID { pid::matchLvl, 1 }, "Level Match", false));
+    l.add (std::make_unique<AudioParameterBool>  (ParameterID { "gOn", 1 },    "Gate On", false));
+    l.add (std::make_unique<AudioParameterFloat> (ParameterID { "gThr", 1 },   "Gate Threshold", NormalisableRange<float> (-80.0f, 0.0f, 0.1f), -60.0f, db));
+    l.add (std::make_unique<AudioParameterFloat> (ParameterID { "gRange", 1 }, "Gate Range", NormalisableRange<float> (0.0f, 80.0f, 0.1f), 40.0f, db));
+    l.add (std::make_unique<AudioParameterFloat> (ParameterID { "gRatio", 1 }, "Gate Ratio", logRange (1.0f, 20.0f), 20.0f, ra));
+    l.add (std::make_unique<AudioParameterFloat> (ParameterID { "gAtk", 1 },   "Gate Attack", logRange (0.05f, 50.0f), 1.0f, ms));
+    l.add (std::make_unique<AudioParameterFloat> (ParameterID { "gHold", 1 },  "Gate Hold", NormalisableRange<float> (0.0f, 200.0f, 0.1f), 20.0f, ms));
+    l.add (std::make_unique<AudioParameterFloat> (ParameterID { "gRel", 1 },   "Gate Release", logRange (5.0f, 1000.0f), 100.0f, ms));
     return l;
 }
 
@@ -96,6 +104,7 @@ void CleanupProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     analyzer.setSampleRate (sr);
     meters.prepare (sr);
     dynMeasure.prepare (sr);
+    gateMeasure.prepare (sr);
     levelMatch.prepare (sr);
     if (uiState.hasProperty ("sampleFile")) loadSampleLater = true;
     activity.assign ((size_t) samplesPerBlock, 0.0f);
@@ -133,6 +142,9 @@ cl::ChainParams CleanupProcessor::readChainParams() const
         d.freq = v (dynId (k, "Freq")); d.q = v (dynId (k, "Q")); d.thrDb = v (dynId (k, "Thr"));
         d.ratio = v (dynId (k, "Ratio")); d.rangeDb = v (dynId (k, "Range")); d.atkMs = v (dynId (k, "Atk")); d.relMs = v (dynId (k, "Rel"));
     }
+    auto& g = p.gate;
+    g.on = v ("gOn") > 0.5f && allowGate.load();
+    g.thrDb = v ("gThr"); g.rangeDb = v ("gRange"); g.ratio = v ("gRatio"); g.atkMs = v ("gAtk"); g.holdMs = v ("gHold"); g.relMs = v ("gRel");
     return p;
 }
 
@@ -162,7 +174,9 @@ void CleanupProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
         for (int i = 0; i < n; ++i)
         {
             demo.getSampleFrame (i, L, R);
-            const float l = 0.7f * (L[0] + L[1] + L[2] + L[3]), r = 0.7f * (R[0] + R[1] + R[2] + R[3]);
+            const int st = demoStem.load();
+            const float l = st >= 0 ? L[st] : 0.7f * (L[0] + L[1] + L[2] + L[3]);
+            const float r = st >= 0 ? R[st] : 0.7f * (R[0] + R[1] + R[2] + R[3]);
             if (nCh == 1) buffer.setSample (0, i, 0.5f * (l + r));
             else { buffer.setSample (0, i, l); buffer.setSample (1, i, r); }
         }
@@ -201,6 +215,7 @@ void CleanupProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
     for (int s = 0; s < cl::kNumSig; ++s) ptrs[s] = mono[(size_t) s].data();
     analyzer.push (ptrs, n);
     dynMeasure.process (mono[cl::kClean].data(), mono[cl::kProc].data(), activity.data(), n);
+    gateMeasure.process (mono[cl::kClean].data(), mono[cl::kDirty].data(), mono[cl::kProc].data(), n);
     {
         const juce::AudioBuffer<float>* mb[3] { &cleanBuf, &dirtyBuf, &buffer };
         meters.process (mb, nCh, n, vuRefDb());
@@ -236,6 +251,28 @@ void CleanupProcessor::timerCallback()
     pollAnalysis();
 }
 
+static juce::String passedKey() { return "CleanupLab.passed"; }
+
+bool CleanupProcessor::isPassed (int idx) const
+{
+    const juce::String code (cl::missionAt (idx).code);
+    const auto local = juce::StringArray::fromTokens (uiState.getProperty ("passed").toString(), ",", "");
+    if (local.contains (code)) return true;
+    return juce::StringArray::fromTokens (ZoomPrefs::file().getValue (passedKey()), ",", "").contains (code);
+}
+
+void CleanupProcessor::markPassed (int idx)
+{
+    const juce::String code (cl::missionAt (idx).code);
+    auto local = juce::StringArray::fromTokens (uiState.getProperty ("passed").toString(), ",", "");
+    local.addIfNotAlreadyThere (code);
+    uiState.setProperty ("passed", local.joinIntoString (","), nullptr);
+    auto global = juce::StringArray::fromTokens (ZoomPrefs::file().getValue (passedKey()), ",", "");
+    global.addIfNotAlreadyThere (code);
+    ZoomPrefs::file().setValue (passedKey(), global.joinIntoString (","));
+    ZoomPrefs::file().saveIfNeeded();
+}
+
 bool CleanupProcessor::loadSample (const juce::File& f)
 {
     if (! samples.load (f, sr)) return false;
@@ -246,17 +283,32 @@ bool CleanupProcessor::loadSample (const juce::File& f)
 
 void CleanupProcessor::pollAnalysis()
 {
-    if (analyzerResetPending.exchange (false)) { analyzer.reset(); meters.requestIntegratedReset(); dynMeasure.requestReset(); }
+    if (analyzerResetPending.exchange (false)) { analyzer.reset(); meters.requestIntegratedReset(); dynMeasure.requestReset(); gateMeasure.requestReset(); }
     analyzer.pull();
     const auto& m = mission();
     const auto lim = limits();
     for (int k = 0; k < cl::kNumDyn; ++k) grRecent[(size_t) k] = std::max (chain.gainReduction (k), grRecent[(size_t) k] * 0.97f);
+    {
+        const float g = chain.gateReduction();
+        gateRecentMax = std::max (g, gateRecentMax * 0.97f);
+        gateRecentMin = std::min (g, gateRecentMin + 0.5f);   // rises back slowly when the gate never fully opens
+    }
     MissionResult r;
     r.match = analyzer.computeScore (challenge);
     r.noise = analyzer.computeNoise();
     r.analysedSeconds = (float) analyzer.gatedTime();
     r.dyn = dynMeasure.read();
-    if (m.goal == cl::Goal::DynMatch)
+    r.gate = gateMeasure.read();
+    if (m.goal == cl::Goal::GateMatch)
+    {
+        const auto& g = r.gate;
+        r.valid = g.valid;
+        r.score = 100.0f * std::min (1.0f, std::max (0.0f, g.gapReductionDb) / lim.target)
+                  * std::exp (-std::max (0.0f, g.hitRms - lim.maxDamage) / 2.0f)
+                  * std::exp (-std::max (0.0f, g.tailRms - lim.passScore) / 3.0f);
+        r.pass = r.valid && g.gapReductionDb >= lim.target && g.hitRms <= lim.maxDamage && g.tailRms <= lim.passScore;
+    }
+    else if (m.goal == cl::Goal::DynMatch)
     {
         r.valid = r.dyn.valid && r.match.valid;
         r.score = 100.0f * std::exp (-std::max (0.0f, r.dyn.loudRms - 1.0f) / 3.0f) * std::exp (-std::max (0.0f, r.dyn.quietRms - 0.5f) / 1.5f);
@@ -266,7 +318,7 @@ void CleanupProcessor::pollAnalysis()
     {
         r.valid = r.noise.valid;
         const float red = std::max (0.0f, r.noise.reductionDb);
-        r.score = 100.0f * std::min (1.0f, red / lim.target)
+        r.score = 100.0f * (lim.target > 0.0f ? std::min (1.0f, red / lim.target) : 1.0f)
                   * std::exp (-std::max (0.0f, r.noise.damageDb - lim.maxDamage) / 2.0f)
                   * std::exp (-std::max (0.0f, r.noise.boostDb - 1.0f) / 3.0f);
         r.pass = r.valid && red >= lim.target && r.noise.damageDb <= lim.maxDamage && r.noise.boostDb <= 1.0f;
@@ -279,6 +331,9 @@ void CleanupProcessor::pollAnalysis()
     }
     if (cl::isMulti (m.method))
         r.pass = slots[0].saved && slots[1].saved && slots[2].saved;
+    if (m.method == cl::MethodQ::Restraint)   // the decision is part of the answer
+        r.pass = r.pass && methodChoice == correctMethod();
+    if (r.pass && ! isPassed (missionIdx)) markPassed (missionIdx);
     result = r;
 }
 
@@ -292,7 +347,9 @@ void CleanupProcessor::setParam (const juce::String& id, float plain)
 void CleanupProcessor::publishTools()
 {
     const auto t = getTools();
-    allowHpf = t.hpf; allowLpf = t.lpf; allowBands = t.nBands; allowDyn = t.nDyn; lockDynType = t.lockedDynType;
+    allowHpf = t.hpf; allowLpf = t.lpf; allowBands = t.nBands; allowDyn = t.nDyn; lockDynType = t.lockedDynType; allowGate = t.gate;
+    const auto& it = challenge.items[0];
+    demoStem = (it.type == cl::DirtType::Bleed) ? it.category : -1;
     lockSlope = t.lockedSlope; lockQ = t.lockedQ;
 }
 
@@ -312,6 +369,7 @@ void CleanupProcessor::applyMission (int idx, uint32_t seed, int choice)
     meters.requestIntegratedReset();
     for (const auto& it : challenge.items) if (it.type == cl::DirtType::DynPeak) dynMeasure.setBand (it.freq, it.q);
     dynMeasure.requestReset();
+    gateMeasure.requestReset();
     publishTools();
 }
 
@@ -344,7 +402,11 @@ void CleanupProcessor::prepareTools()
         setParam (dynId (k, "Atk"), 5.0f);
         setParam (dynId (k, "Rel"), 80.0f);
     }
+    // gate starts open (threshold at the bottom) so the user closes it from there
+    setParam ("gOn", t.gate ? 1.0f : 0.0f); setParam ("gThr", -80.0f); setParam ("gRange", 40.0f); setParam ("gRatio", 20.0f);
+    setParam ("gAtk", 1.0f); setParam ("gHold", 20.0f); setParam ("gRel", 100.0f);
     dynMeasure.requestReset();
+    gateMeasure.requestReset();
     analyzer.reset();
 }
 

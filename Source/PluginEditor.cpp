@@ -409,10 +409,27 @@ CleanupView::CleanupView (CleanupProcessor& p)
         l.setJustificationType (juce::Justification::centred);
         addChildComponent (l);
     }
-    for (int g = 0; g < 3; ++g)
+    for (int g = 0; g < 4; ++g)
     {
         tabBtns[(size_t) g].onClick = [this, g] { toolTab = g; resized(); repaint(); };
         addChildComponent (tabBtns[(size_t) g]);
+    }
+    addChildComponent (gateOn);
+    gateOnAtt = std::make_unique<BA> (proc.apvts, "gOn", gateOn);
+    {
+        static const char* ids[6] { "gThr", "gRange", "gRatio", "gAtk", "gHold", "gRel" };
+        for (int i = 0; i < 6; ++i)
+        {
+            auto& k = gateKnobs[(size_t) i];
+            k.setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag);
+            k.setTextBoxStyle (juce::Slider::TextBoxBelow, false, 58, 16);
+            addChildComponent (k);
+            gateAtts[(size_t) i] = std::make_unique<SA> (proc.apvts, ids[i], k);
+            auto& l = gateLabels[(size_t) i];
+            l.setColour (juce::Label::textColourId, kMuted); l.setFont (uiFont (10.5f, true));
+            l.setJustificationType (juce::Justification::centred);
+            addChildComponent (l);
+        }
     }
 
     for (int b = 0; b < cl::kNumBands; ++b)
@@ -465,13 +482,13 @@ void CleanupView::refreshMissionBox()
         const char grp = ms[(size_t) i].code[0];
         if (grp != lastGroup)
         {
-            static const char* hj[4] = { "0. メーターで見つける", "1. 道具を1つに限定", "2. 量で方法を選ぶ", "3. 自由練習" };
-            static const char* he[4] = { "0. Find it on the meters", "1. One tool only", "2. Choose the method", "3. Free practice" };
-            const int gi = juce::jlimit (0, 3, grp - '0');
+            static const char* hj[10] = { "0. メーターで見つける", "1. 道具を1つに限定", "2. 量で方法を選ぶ", "3. 動く汚れ（ダイナミック）", "4. 隙間のノイズ（ゲート）", "", "", "", "", "9. 自由練習" };
+            static const char* he[10] = { "0. Find it on the meters", "1. One tool only", "2. Choose the method", "3. Moving problems (dynamic)", "4. Noise in the gaps (gate)", "", "", "", "", "9. Free practice" };
+            const int gi = juce::jlimit (0, 9, grp - '0');
             missionBox.addSectionHeading (tr (hj[gi], he[gi]));
             lastGroup = grp;
         }
-        missionBox.addItem (u8 (ms[(size_t) i].code) + "  " + tr (ms[(size_t) i].titleJa, ms[(size_t) i].titleEn), i + 1);
+        missionBox.addItem ((proc.isPassed (i) ? u8 ("✓ ") : juce::String ("    ")) + u8 (ms[(size_t) i].code) + "  " + tr (ms[(size_t) i].titleJa, ms[(size_t) i].titleEn), i + 1);
     }
     missionBox.setSelectedId (proc.getMissionIndex() + 1, juce::dontSendNotification);
 }
@@ -558,6 +575,10 @@ void CleanupView::refreshTexts()
         static const char* dj[7] { "周波数", "Q", "しきい値", "レンジ", "レシオ", "アタック", "リリース" };
         static const char* de[7] { "Freq", "Q", "Threshold", "Range", "Ratio", "Attack", "Release" };
         for (int i = 0; i < 7; ++i) dynLabels[(size_t) i].setText (tr (dj[i], de[i]), juce::dontSendNotification);
+        static const char* gj[6] { "しきい値", "レンジ", "レシオ", "アタック", "ホールド", "リリース" };
+        static const char* ge[6] { "Threshold", "Range", "Ratio", "Attack", "Hold", "Release" };
+        for (int i = 0; i < 6; ++i) gateLabels[(size_t) i].setText (tr (gj[i], ge[i]), juce::dontSendNotification);
+        gateOn.setButtonText ("On");
     }
     lLpfF.setText (tr ("カット周波数", "Cutoff"), juce::dontSendNotification);
     const auto opts = cl::methodOptions (proc.mission().method);
@@ -593,6 +614,12 @@ void CleanupView::timerCallback()
     meterPanel.update();
     repaint (resultArea);
     if (! grArea.isEmpty()) repaint (grArea);
+    if (! gateGrArea.isEmpty()) repaint (gateGrArea);
+    {
+        int passed = 0;
+        for (int i = 0; i < (int) cl::missions().size(); ++i) if (proc.isPassed (i)) ++passed;
+        if (passed != lastPassedCount) { lastPassedCount = passed; refreshMissionBox(); }
+    }
     repaint (cardArea);
 }
 
@@ -689,7 +716,10 @@ void CleanupView::layoutTools (juce::Rectangle<int> area)
     for (auto& k : dynKnobs) k.setVisible (false);
     for (auto& l : dynLabels) l.setVisible (false);
     for (auto& b : tabBtns) b.setVisible (false);
-    hpfArea = lpfArea = bandArea = dynArea = grArea = {};
+    for (auto& k : gateKnobs) k.setVisible (false);
+    for (auto& l : gateLabels) l.setVisible (false);
+    gateOn.setVisible (false);
+    hpfArea = lpfArea = bandArea = dynArea = grArea = gateArea = gateGrArea = {};
 
     auto a = area.reduced (8);
     auto outCol = a.removeFromRight (84);
@@ -697,17 +727,17 @@ void CleanupView::layoutTools (juce::Rectangle<int> area)
     outGain.setBounds (outCol.removeFromTop (110));
 
     // groups: 0 filters, 1 bells, 2 dynamic — use tabs when they don't all fit
-    const int wFilters = (t.hpf ? 210 : 0) + (t.lpf ? 210 : 0), wBells = t.nBands > 0 ? 340 : 0, wDyn = t.nDyn > 0 ? 470 : 0;
-    std::array<bool, 3> show { wFilters > 0, wBells > 0, wDyn > 0 };
-    if (wFilters + wBells + wDyn > a.getWidth())
+    const int wFilters = (t.hpf ? 210 : 0) + (t.lpf ? 210 : 0), wBells = t.nBands > 0 ? 340 : 0, wDyn = t.nDyn > 0 ? 470 : 0, wGate = t.gate ? 440 : 0;
+    std::array<bool, 4> show { wFilters > 0, wBells > 0, wDyn > 0, wGate > 0 };
+    if (wFilters + wBells + wDyn + wGate > a.getWidth())
     {
         auto tabs = a.removeFromTop (24);
-        static const char* tj[3] { "フィルター", "ベル", "ダイナミック" };
-        static const char* te[3] { "Filters", "Bells", "Dynamic" };
+        static const char* tj[4] { "フィルター", "ベル", "ダイナミック", "ゲート" };
+        static const char* te[4] { "Filters", "Bells", "Dynamic", "Gate" };
         int firstAvail = -1;
-        for (int g = 0; g < 3; ++g) if (show[(size_t) g] && firstAvail < 0) firstAvail = g;
-        if (! show[(size_t) juce::jlimit (0, 2, toolTab)]) toolTab = firstAvail;
-        for (int g = 0; g < 3; ++g)
+        for (int g = 0; g < 4; ++g) if (show[(size_t) g] && firstAvail < 0) firstAvail = g;
+        if (! show[(size_t) juce::jlimit (0, 3, toolTab)]) toolTab = firstAvail;
+        for (int g = 0; g < 4; ++g)
         {
             if (! show[(size_t) g]) continue;
             auto& b = tabBtns[(size_t) g];
@@ -716,7 +746,7 @@ void CleanupView::layoutTools (juce::Rectangle<int> area)
             b.setToggleState (toolTab == g, juce::dontSendNotification);
             b.setVisible (true);
         }
-        for (int g = 0; g < 3; ++g) show[(size_t) g] = show[(size_t) g] && g == toolTab;
+        for (int g = 0; g < 4; ++g) show[(size_t) g] = show[(size_t) g] && g == toolTab;
         a.removeFromTop (4);
     }
 
@@ -758,6 +788,27 @@ void CleanupView::layoutTools (juce::Rectangle<int> area)
         bFreq.setBounds (c.removeFromLeft (w).withHeight (kh)); bFreq.setVisible (true);
         bGain.setBounds (c.removeFromLeft (w).withHeight (kh)); bGain.setVisible (true);
         bQ.setBounds (c.withHeight (kh)); bQ.setVisible (true); bQ.setEnabled (showQ);
+    }
+
+    if (show[3])
+    {
+        gateArea = a.removeFromLeft (std::min (a.getWidth(), 440));
+        a.removeFromLeft (10);
+        auto c = gateArea.reduced (8);
+        c.removeFromTop (18);
+        gateGrArea = c.removeFromRight (34);
+        c.removeFromRight (6);
+        auto top = c.removeFromTop (26);
+        gateOn.setBounds (top.removeFromRight (56)); gateOn.setVisible (true);
+        c.removeFromTop (4);
+        const int w = c.getWidth() / 6;
+        auto labels = c.removeFromTop (16);
+        const int kh = std::min (96, c.getHeight());
+        for (int i = 0; i < 6; ++i)
+        {
+            gateLabels[(size_t) i].setBounds (labels.removeFromLeft (w)); gateLabels[(size_t) i].setVisible (true);
+            gateKnobs[(size_t) i].setBounds (c.removeFromLeft (w).withHeight (kh)); gateKnobs[(size_t) i].setVisible (true);
+        }
     }
 
     if (show[2])
@@ -844,6 +895,8 @@ juce::String CleanupView::criteriaText() const
     {
         case cl::Goal::ReduceNoise: return s + tr ("ノイズを ", "reduce noise by ") + juce::String (l.target, 1) + tr ("dB 以上減らす・本体の変化 ", " dB or more, source change ≤ ") + juce::String (l.maxDamage, 1) + tr ("dB 以内", " dB");
         case cl::Goal::MatchClean:  return s + juce::String ((int) l.passScore) + tr (" 点以上", " points or more");
+        case cl::Goal::GateMatch:   return s + tr ("隙間のノイズを ", "gap noise down ") + juce::String (l.target, 0) + tr ("dB 以上下げる・音の頭の変化 ", " dB+, hits ≤ ") + juce::String (l.maxDamage, 1)
+                                           + tr ("dB・余韻の変化 ", " dB, tails ≤ ") + juce::String (l.passScore, 1) + tr ("dB 以内", " dB");
         case cl::Goal::DynMatch:    return s + tr ("強い所の残り ", "loud residual ≤ ") + juce::String (l.target, 1) + tr ("dB 以内・静かな所の変化 ", " dB, quiet change ≤ ") + juce::String (l.maxDamage, 1) + tr ("dB 以内", " dB");
     }
     return s;
@@ -913,6 +966,21 @@ juce::String CleanupView::coachText() const
         if (res.match.overDb > res.match.residualDb) return tr ("削りすぎの帯域があります（下の青いバー）。カットを浅く、または狭く。", "Some bands are over-cut (blue bars). Make the cuts shallower or narrower.");
         return tr ("汚れが残っている帯域があります（下の赤いバー）。その周波数を探して。", "Some bands still have the problem (red bars). Look around those frequencies.");
     }
+    else if (m.goal == cl::Goal::GateMatch)
+    {
+        const auto& gm = res.gate;
+        if (proc.recentGateGrMax() < 3.0f)
+            return tr ("ゲートが閉じていません（GR が 0 のまま）。しきい値を上げて、隙間で GR が深くなる位置を探しましょう。", "The gate isn't closing (GR stays at 0). Raise the threshold until GR goes deep in the gaps.");
+        if (gm.hitRms > l.maxDamage)
+            return adv ? tr ("音の頭が変わっています。", "The hits are changing.")
+                       : tr ("音の頭が削れています。しきい値が高すぎるか、アタックが遅すぎます。しきい値を少し下げるか、アタックを速く（0.1〜1ms）。", "The hits are being cut. The threshold is too high or the attack too slow. Lower the threshold a little or use a faster attack (0.1–1 ms).");
+        if (gm.tailRms > l.passScore)
+            return adv ? tr ("余韻が変わっています。", "The tails are changing.")
+                       : tr ("余韻が切れています。リリースやホールドを長くするか、Ratio を下げて（2〜4）ゆるく下げるエキスパンダーにしてみて。", "The decay is chopped. Lengthen release/hold, or lower the ratio (2–4) to make it a gentle expander.");
+        if (gm.gapReductionDb < l.target)
+            return adv ? tr ("隙間のノイズがまだ残っています。", "Noise is still left in the gaps.")
+                       : tr ("隙間のノイズがまだ残っています。しきい値を少し上げるか、レンジ（下げる量）を深くしましょう。", "Noise is still left in the gaps. Raise the threshold a little or deepen the range.");
+    }
     else if (m.goal == cl::Goal::DynMatch)
     {
         const auto& d = res.dyn;
@@ -965,7 +1033,21 @@ void CleanupView::paintToolHeaders (juce::Graphics& g)
         g.setColour (kText); g.setFont (uiFont (9.5f));
         g.drawText (juce::String (grDb, 1), m.withTrimmedTop (m.getHeight() - 14), juce::Justification::centred);
     }
-    if (t.nBands == 0 && ! t.hpf && ! t.lpf && t.nDyn == 0)
+    header (gateArea, tr ("ゲート／エキスパンダー", "Gate / expander"));
+    if (! gateGrArea.isEmpty())
+    {
+        auto ga = gateGrArea;
+        g.setColour (kMuted); g.setFont (uiFont (9.5f, true));
+        g.drawText ("GR", ga.removeFromTop (14), juce::Justification::centred);
+        auto m = ga.withTrimmedBottom (2);
+        g.setColour (kLine); g.fillRoundedRectangle (m.toFloat(), 3.0f);
+        const float grDb = proc.getGateReduction();
+        g.setColour (juce::Colours::orange);
+        g.fillRect (m.toFloat().withHeight (m.getHeight() * juce::jlimit (0.0f, 1.0f, grDb / 60.0f)));
+        g.setColour (kText); g.setFont (uiFont (9.5f));
+        g.drawText (juce::String (grDb, 0), m.withTrimmedTop (m.getHeight() - 14), juce::Justification::centred);
+    }
+    if (t.nBands == 0 && ! t.hpf && ! t.lpf && t.nDyn == 0 && ! t.gate)
     {
         g.setColour (kMuted); g.setFont (uiFont (12.0f));
         g.drawFittedText (tr ("方法を選ぶと、使える道具がここに出ます。", "Choose a method and its tool appears here."), toolsArea.reduced (20), juce::Justification::centred, 2);
@@ -1157,7 +1239,18 @@ void CleanupView::paintResultPanel (juce::Graphics& g, juce::Rectangle<int> area
         return;
     }
 
-    if (m.goal == cl::Goal::DynMatch)
+    if (m.goal == cl::Goal::GateMatch)
+    {
+        const auto& gm = res.gate;
+        const auto lim = proc.limits();
+        meter (r.removeFromTop (42), tr ("隙間のノイズ低減", "Noise drop in the gaps"), std::max (0.0f, gm.gapReductionDb), 40.0f, lim.target, true,
+               "-" + juce::String (std::max (0.0f, gm.gapReductionDb), 1) + " dB   " + tr ("目標 -", "target -") + juce::String (lim.target, 0) + " dB");
+        meter (r.removeFromTop (42), tr ("音の頭・本体の変化", "Change on the hits"), gm.hitRms, 6.0f, lim.maxDamage, false,
+               juce::String (gm.hitRms, 2) + " dB   " + tr ("基準 ", "limit ") + juce::String (lim.maxDamage, 1) + " dB");
+        meter (r.removeFromTop (42), tr ("余韻の変化", "Change on the tails"), gm.tailRms, 12.0f, lim.passScore, false,
+               juce::String (gm.tailRms, 1) + " dB   " + tr ("基準 ", "limit ") + juce::String (lim.passScore, 1) + " dB");
+    }
+    else if (m.goal == cl::Goal::DynMatch)
     {
         const auto& d = res.dyn;
         const auto lim = proc.limits();
