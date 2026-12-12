@@ -844,20 +844,21 @@ void CleanupView::resized()
     cardArea = r.removeFromTop (164);
     {
         auto mon = cardArea.reduced (10, 8).removeFromRight (330);
+        mon.removeFromTop (26); // eyebrow + source label
         {   // material: source, play/stop, pattern / file / input calibration
-            auto srcRow = mon.removeFromTop (30);
+            auto srcRow = mon.removeFromTop (26);
             sourceBox.setBounds (srcRow.removeFromLeft (88).reduced (2, 1));
             playBtn.setBounds (srcRow.removeFromLeft (40).reduced (2, 1));
             demoBox.setBounds (srcRow.reduced (2, 1));
             sampleBox.setBounds (demoBox.getBounds());
             calibBtn.setBounds (demoBox.getBounds());
         }
-        mon.removeFromTop (20);
-        auto row = mon.removeFromTop (32);
+        mon.removeFromTop (15); // gap + monitor label
+        auto row = mon.removeFromTop (26);
         const int bw = row.getWidth() / 4;
         for (auto& b : monBtns) b.setBounds (row.removeFromLeft (bw).reduced (2));
-        mon.removeFromTop (10);
-        auto row2 = mon.removeFromTop (32);
+        mon.removeFromTop (3);
+        auto row2 = mon.removeFromTop (26);
         matchBtn.setBounds (row2.removeFromLeft (row2.getWidth() / 2).reduced (2));
         hintBtn.setBounds (row2.reduced (2));
     }
@@ -1146,30 +1147,30 @@ void CleanupView::paintMissionCard (juce::Graphics& g, juce::Rectangle<int> area
     auto right = area.reduced (12, 8).removeFromRight (330);
     g.setColour (kLine); g.drawVerticalLine (right.getX() - 8, (float) area.getY() + 12.0f, (float) area.getBottom() - 12.0f);
     drawEyebrow (g, right.removeFromTop (14), tr ("素材とモニター", "SOURCE & MONITOR"));
-    right.removeFromTop (2);
-    g.setColour (kMuted); g.setFont (uiFont (10.0f, true));
-    g.drawText (tr ("素材", "SOURCE"), right.removeFromTop (13), juce::Justification::centredLeft);
-    right.removeFromTop (30); // controls occupy this row
-    g.setColour (kMuted); g.setFont (uiFont (10.0f, true));
-    g.drawText (tr ("聴き比べ", "A/B MONITOR"), right.removeFromTop (13), juce::Justification::centredLeft);
-    right.removeFromTop (34); // monitor buttons
-    right.removeFromTop (8);
-    g.setColour (kLine); g.drawHorizontalLine (right.getY(), (float) right.getX(), (float) right.getRight());
-    right.removeFromTop (5);
-    auto actions = right.removeFromTop (28);
-    g.setColour (kMuted); g.setFont (uiFont (10.0f));
-    g.drawText (tr ("学習進捗", "COURSE"), actions.removeFromLeft (58), juce::Justification::centredLeft);
+    g.setColour (kMuted); g.setFont (uiFont (9.5f, true));
+    g.drawText (tr ("素材", "SOURCE"), right.removeFromTop (12), juce::Justification::centredLeft);
+    right.removeFromTop (26); // source selector row
+    right.removeFromTop (3);
+    g.setColour (kMuted); g.setFont (uiFont (9.5f, true));
+    g.drawText (tr ("聴き比べ", "A/B MONITOR"), right.removeFromTop (12), juce::Justification::centredLeft);
+    right.removeFromTop (26); // monitor buttons
+    right.removeFromTop (3);
+    auto actions = right.removeFromTop (26); // level match + hints
+    right.removeFromTop (3);
+    auto progress = right.removeFromTop (16);
     const int total = (int) cl::missions().size();
     int passed = 0;
     for (int i = 0; i < total; ++i) if (proc.isPassed (i)) ++passed;
-    g.setColour (kText); g.setFont (uiFont (10.5f, true));
-    g.drawText (juce::String (passed) + " / " + juce::String (total), actions.removeFromRight (48), juce::Justification::centredRight);
-    auto bar = actions.reduced (4, 10).toFloat();
-    g.setColour (kLine); g.fillRoundedRectangle (bar, 2.5f);
+    g.setColour (kMuted); g.setFont (uiFont (9.0f, true));
+    g.drawText (tr ("進捗", "PROGRESS"), progress.removeFromLeft (48), juce::Justification::centredLeft);
+    g.setColour (kText); g.setFont (uiFont (9.5f, true));
+    g.drawText (juce::String (passed) + " / " + juce::String (total), progress.removeFromRight (42), juce::Justification::centredRight);
+    auto bar = progress.reduced (3, 5).toFloat();
+    g.setColour (kLine); g.fillRoundedRectangle (bar, 2.0f);
     if (total > 0)
     {
         g.setColour (kPass);
-        g.fillRoundedRectangle (bar.withWidth (bar.getWidth() * (float) passed / (float) total), 2.5f);
+        g.fillRoundedRectangle (bar.withWidth (bar.getWidth() * (float) passed / (float) total), 2.0f);
     }
 
     if (res.valid)
