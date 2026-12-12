@@ -71,8 +71,9 @@ void LabLookAndFeel::drawRotarySlider (juce::Graphics& g, int x, int y, int widt
 
     const float pointer = radius - 8.0f;
     juce::Path needle;
-    needle.startNewSubPath (cx + std::cos (angle) * 4.0f, cy + std::sin (angle) * 4.0f);
-    needle.lineTo (cx + std::cos (angle) * pointer, cy + std::sin (angle) * pointer);
+    // JUCE angles run clockwise from 12 o'clock: x = sin, y = −cos (same as the arcs above)
+    needle.startNewSubPath (cx + std::sin (angle) * 4.0f, cy - std::cos (angle) * 4.0f);
+    needle.lineTo (cx + std::sin (angle) * pointer, cy - std::cos (angle) * pointer);
     g.setColour (ui::kText);
     g.strokePath (needle, juce::PathStrokeType (2.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
     g.setColour (ui::kAccent);
@@ -1091,8 +1092,11 @@ void CleanupView::paint (juce::Graphics& g)
     g.setColour (kText); g.setFont (uiFont (17.0f, true));
     g.drawText (cl::kDynamicEdition ? "DYNAMIC CLEANUP LAB" : "CLEANUP LAB",
                 h.removeFromLeft (cl::kDynamicEdition ? 278 : 156), juce::Justification::centredLeft);
-    g.setColour (kMuted); g.setFont (uiFont (10.5f));
-    g.drawText ("JPK  /  MIX TRAINING", h.removeFromLeft (130), juce::Justification::centredLeft);
+    if (missionBox.getX() - h.getX() >= 138)   // only when there is room before the mission selector
+    {
+        g.setColour (kMuted); g.setFont (uiFont (10.5f));
+        g.drawText ("JPK  /  MIX TRAINING", h.removeFromLeft (130), juce::Justification::centredLeft);
+    }
 
     paintMissionCard (g, cardArea);
     paintToolHeaders (g);
@@ -1114,7 +1118,7 @@ void CleanupView::paintMissionCard (juce::Graphics& g, juce::Rectangle<int> area
     title.removeFromLeft (8);
     auto status = title.removeFromRight (100);
     if (res.valid)
-        drawPill (g, status.reduced (2, 4).toFloat(), res.pass ? "PASS" : tr ("調整中", "WORKING"),
+        drawPill (g, status.reduced (2, 4).toFloat(), res.pass ? tr ("合格", "PASS") : tr ("調整中", "WORKING"),
                   res.pass ? kPass : kAccent, uiFont (10.5f, true));
     g.setColour (kText); g.setFont (uiFont (16.0f, true));
     g.drawFittedText (tr (m.titleJa, m.titleEn), title, juce::Justification::centredLeft, 1);
@@ -1151,8 +1155,7 @@ void CleanupView::paintMissionCard (juce::Graphics& g, juce::Rectangle<int> area
     auto right = area.reduced (12, 8).removeFromRight (330);
     g.setColour (kLine); g.drawVerticalLine (right.getX() - 8, (float) area.getY() + 12.0f, (float) area.getBottom() - 12.0f);
     drawEyebrow (g, right.removeFromTop (14), tr ("素材とモニター", "SOURCE & MONITOR"));
-    g.setColour (kMuted); g.setFont (uiFont (10.5f, true));
-    g.drawText (tr ("素材", "SOURCE"), right.removeFromTop (12), juce::Justification::centredLeft);
+    right.removeFromTop (12);   // (the eyebrow above already names this area)
     right.removeFromTop (26); // source selector row
     right.removeFromTop (3);
     g.setColour (kMuted); g.setFont (uiFont (10.5f, true));

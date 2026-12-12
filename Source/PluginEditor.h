@@ -144,6 +144,7 @@ private:
     juce::String toolSignature() const;
 
     CleanupProcessor& proc;
+    LabLookAndFeel labLookAndFeel;   // declared before the child components so it outlives them
     SpectrumView spectrum;
     MeterPanel meterPanel;
     juce::ComboBox vuRefBox;

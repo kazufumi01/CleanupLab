@@ -37,7 +37,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout CleanupProcessor::createLayo
     AudioProcessorValueTreeState::ParameterLayout l;
     const StringArray slopes { "6 dB/oct", "12 dB/oct", "24 dB/oct", "48 dB/oct" };
     auto hz = AudioParameterFloatAttributes().withLabel ("Hz").withStringFromValueFunction ([] (float v, int)
-        { return v >= 1000.0f ? String (v / 1000.0f, v >= 10000.0f ? 1 : 2) + " k" : String (v, v < 100.0f ? 1 : 0); });
+        { return v >= 1000.0f ? String (v / 1000.0f, v >= 10000.0f ? 1 : 2) + " k" : (v < 100.0f ? String (v, 1) : String (roundToInt (v))); });
     auto db = AudioParameterFloatAttributes().withLabel ("dB").withStringFromValueFunction ([] (float v, int) { return (v > 0.0f ? "+" : "") + String (v, 1); });
     auto qa = AudioParameterFloatAttributes().withStringFromValueFunction ([] (float v, int) { return String (v, v < 10.0f ? 2 : 1); });
 
@@ -63,7 +63,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout CleanupProcessor::createLayo
     }
     l.add (std::make_unique<AudioParameterFloat> (ParameterID { pid::outGain, 1 }, "Output", NormalisableRange<float> (-12.0f, 12.0f, 0.1f), 0.0f, db));
     l.add (std::make_unique<AudioParameterChoice> (ParameterID { pid::vuRef, 1 }, "VU Reference", StringArray { "0VU = -18 dBFS", "0VU = -14 dBFS", "0VU = -20 dBFS" }, 0));
-    auto ms = AudioParameterFloatAttributes().withLabel ("ms").withStringFromValueFunction ([] (float v, int) { return String (v, v < 10.0f ? 1 : 0); });
+    auto ms = AudioParameterFloatAttributes().withLabel ("ms").withStringFromValueFunction ([] (float v, int) { return (v < 10.0f ? String (v, 1) : String (roundToInt (v))); });
     auto ra = AudioParameterFloatAttributes().withStringFromValueFunction ([] (float v, int) { return String (v, 1) + ":1"; });
     for (int k = 0; k < (cl::kDynamicEdition ? cl::kNumDyn : 0); ++k)
     {
@@ -461,6 +461,7 @@ void CleanupProcessor::pollAnalysis()
         r.pass = slots[0].saved && slots[1].saved && slots[2].saved;
     if (m.method == cl::MethodQ::Restraint)   // the decision is part of the answer
         r.pass = r.pass && methodChoice == correctMethod();
+    if (r.valid && ! r.pass) r.score = std::min (r.score, 89.0f);   // never show a full score next to "not yet"
     if (r.pass && ! isPassed (missionIdx)) markPassed (missionIdx);
     result = r;
 }
