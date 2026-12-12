@@ -1112,6 +1112,10 @@ void CleanupView::paintMissionCard (juce::Graphics& g, juce::Rectangle<int> area
     auto title = left.removeFromTop (25);
     drawPill (g, title.removeFromLeft (48).reduced (0, 2).toFloat(), u8 (m.code), kGold, uiFont (10.5f, true));
     title.removeFromLeft (8);
+    auto status = title.removeFromRight (100);
+    if (res.valid)
+        drawPill (g, status.reduced (2, 4).toFloat(), res.pass ? "PASS" : tr ("調整中", "WORKING"),
+                  res.pass ? kPass : kAccent, uiFont (10.5f, true));
     g.setColour (kText); g.setFont (uiFont (16.0f, true));
     g.drawFittedText (tr (m.titleJa, m.titleEn), title, juce::Justification::centredLeft, 1);
 
@@ -1173,12 +1177,6 @@ void CleanupView::paintMissionCard (juce::Graphics& g, juce::Rectangle<int> area
         g.fillRoundedRectangle (bar.withWidth (bar.getWidth() * (float) passed / (float) total), 2.0f);
     }
 
-    if (res.valid)
-    {
-        const auto status = res.pass ? tr ("PASS", "PASS") : tr ("IN PROGRESS", "IN PROGRESS");
-        drawPill (g, juce::Rectangle<float> ((float) area.getX() + 16.0f, (float) area.getBottom() - 22.0f, 94.0f, 16.0f),
-                  status, res.pass ? kPass : kAccent, uiFont (10.5f, true));
-    }
 }
 
 juce::String CleanupView::criteriaText() const { return cltext::criteriaText (proc); }   // text lives in CoachText.cpp
