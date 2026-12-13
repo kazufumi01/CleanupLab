@@ -828,47 +828,67 @@ void CleanupView::timerCallback()
 void CleanupView::resized()
 {
     auto r = getLocalBounds().reduced (12);
-    headerArea = r.removeFromTop (38);
+    headerArea = r.removeFromTop (46);
     {
-        auto h = headerArea;
-        h.removeFromLeft (cl::kDynamicEdition ? 388 : 262); // title
-        langBtn.setBounds (h.removeFromRight (42).reduced (2, 5));
-        zoom.setBounds (h.removeFromRight (64).reduced (2, 5));
-        h.removeFromRight (12);
-        revealBtn.setBounds (h.removeFromRight (96).reduced (2, 5));
-        nextBtn.setBounds (h.removeFromRight (78).reduced (2, 5));
-        retryBtn.setBounds (h.removeFromRight (86).reduced (2, 5));
-        levelBox.setBounds (h.removeFromRight (96).reduced (2, 5));
-        missionBox.setBounds (h.reduced (2, 5));
+        auto h = headerArea.reduced (10, 3);
+        h.removeFromLeft (278); // fixed brand lockup: title + byline + version
+        langBtn.setBounds (h.removeFromRight (42).reduced (2, 4));
+        zoom.setBounds (h.removeFromRight (64).reduced (2, 4));
+        h.removeFromRight (10);
+        revealBtn.setBounds (h.removeFromRight (96).reduced (2, 4));
+        nextBtn.setBounds (h.removeFromRight (78).reduced (2, 4));
+        retryBtn.setBounds (h.removeFromRight (82).reduced (2, 4));
+        levelBox.setBounds (h.removeFromRight (92).reduced (2, 4));
+        missionBox.setBounds (h.reduced (2, 4));
     }
-    r.removeFromTop (4);
-    cardArea = r.removeFromTop (164);
-    {
-        auto mon = cardArea.reduced (10, 8).removeFromRight (330);
-        mon.removeFromTop (26); // eyebrow + source label
-        {   // material: source, play/stop, pattern / file / input calibration
-            auto srcRow = mon.removeFromTop (26);
-            sourceBox.setBounds (srcRow.removeFromLeft (88).reduced (2, 1));
-            playBtn.setBounds (srcRow.removeFromLeft (40).reduced (2, 1));
-            demoBox.setBounds (srcRow.reduced (2, 1));
-            sampleBox.setBounds (demoBox.getBounds());
-            calibBtn.setBounds (demoBox.getBounds());
-        }
-        mon.removeFromTop (15); // gap + monitor label
-        auto row = mon.removeFromTop (26);
-        const int bw = row.getWidth() / 4;
-        for (auto& b : monBtns) b.setBounds (row.removeFromLeft (bw).reduced (2));
-        mon.removeFromTop (3);
-        auto row2 = mon.removeFromTop (26);
-        matchBtn.setBounds (row2.removeFromLeft (row2.getWidth() / 2).reduced (2));
-        hintBtn.setBounds (row2.reduced (2));
-    }
-    r.removeFromTop (6);
 
-    auto bottom = r.removeFromBottom (250);
-    meterPanel.setBounds (r.removeFromRight (318).reduced (0, 2));
-    r.removeFromRight (8);
-    spectrum.setBounds (r.reduced (0, 2));
+    r.removeFromTop (8);
+    auto body = r;
+
+    // Three-column Learning Console:
+    // Mission rail | Analysis + Tools | Meter + Result.
+    cardArea = body.removeFromLeft (254);
+    body.removeFromLeft (8);
+    auto right = body.removeFromRight (300);
+    body.removeFromRight (8);
+
+    toolsArea = body.removeFromBottom (224);
+    body.removeFromBottom (8);
+    spectrum.setBounds (body.reduced (0, 0));
+
+    meterPanel.setBounds (right.removeFromTop (330));
+    right.removeFromTop (8);
+    resultArea = right;
+
+    // Mission rail: lesson information above, source and monitor controls below.
+    {
+        auto c = cardArea.reduced (12, 10);
+        c.removeFromTop (430);
+        c.removeFromTop (8);
+        auto sourceHead = c.removeFromTop (16);
+        auto srcRow = c.removeFromTop (30);
+        sourceBox.setBounds (srcRow.removeFromLeft (164).reduced (1));
+        playBtn.setBounds (srcRow.reduced (1));
+        auto materialRow = c.removeFromTop (30);
+        demoBox.setBounds (materialRow.reduced (1));
+        sampleBox.setBounds (demoBox.getBounds());
+        calibBtn.setBounds (demoBox.getBounds());
+        c.removeFromTop (7);
+        c.removeFromTop (15); // monitor heading
+        auto mon1 = c.removeFromTop (28);
+        auto mon2 = c.removeFromTop (28);
+        const int half = mon1.getWidth() / 2;
+        monBtns[0].setBounds (mon1.removeFromLeft (half).reduced (1));
+        monBtns[1].setBounds (mon1.reduced (1));
+        monBtns[2].setBounds (mon2.removeFromLeft (half).reduced (1));
+        monBtns[3].setBounds (mon2.reduced (1));
+        c.removeFromTop (4);
+        matchBtn.setBounds (c.removeFromTop (28).reduced (1));
+        c.removeFromTop (3);
+        hintBtn.setBounds (c.removeFromTop (28).reduced (1));
+    }
+
+    // Footer controls remain attached to the meter panel.
     {
         auto f = meterPanel.footerArea() + meterPanel.getPosition();
         resetIBtn.setBounds (f.removeFromRight (96).reduced (1));
@@ -876,7 +896,7 @@ void CleanupView::resized()
         vuRefBox.setBounds (f.removeFromRight (150).reduced (1));
     }
 
-    // method question overlay / answer slot tabs
+    // Method question overlay / answer slot tabs stay on the spectrum surface.
     const auto& m = proc.mission();
     const bool ask = needsMethodChoice();
     const bool multi = cl::isMulti (m.method);
@@ -885,29 +905,29 @@ void CleanupView::resized()
     methodPanel.setVisible (ask);
     if (ask)
     {
-        methodArea = spectrum.getBounds().withSizeKeepingCentre (std::min (600, spectrum.getWidth() - 40), 230);
+        methodArea = spectrum.getBounds().withSizeKeepingCentre (std::min (560, spectrum.getWidth() - 32), 224);
         methodPanel.setBounds (methodArea);
         methodPanel.title = tr ("STEP 1　方法を選ぶ", "STEP 1   Choose the method");
         methodPanel.body = tr (m.hintJa, m.hintEn);
         methodPanel.repaint();
-        auto a = methodArea.reduced (20, 14);
-        a.removeFromTop (64);
-        for (auto& b : methodBtns) { b.setBounds (a.removeFromTop (44).reduced (0, 4)); }
+        auto a = methodArea.reduced (18, 12);
+        a.removeFromTop (60);
+        for (auto& b : methodBtns) b.setBounds (a.removeFromTop (42).reduced (0, 3));
     }
     else if (multi)
     {
         methodArea = spectrum.getBounds().reduced (10).removeFromTop (34).removeFromLeft (460);
         auto a = methodArea;
-        for (int i = 0; i < 3; ++i) { methodBtns[(size_t) i].setBounds (a.removeFromLeft (112).reduced (2)); methodBtns[(size_t) i].setToggleState (proc.getMethodChoice() == i, juce::dontSendNotification); }
+        for (int i = 0; i < 3; ++i)
+        {
+            methodBtns[(size_t) i].setBounds (a.removeFromLeft (112).reduced (2));
+            methodBtns[(size_t) i].setToggleState (proc.getMethodChoice() == i, juce::dontSendNotification);
+        }
         a.removeFromLeft (6);
         saveSlotBtn.setBounds (a.reduced (2));
     }
     else methodArea = {};
 
-    bottom.removeFromTop (8);
-    resultArea = bottom.removeFromRight (440);
-    bottom.removeFromRight (8);
-    toolsArea = bottom;
     layoutTools (toolsArea);
 }
 
@@ -1076,9 +1096,9 @@ void CleanupView::paint (juce::Graphics& g)
     g.setGradientFill (bg);
     g.fillAll();
 
-    // Compact product header with a recognisable Lab mark.
+    // Product lockup: product, creator credit and release version are always visible.
     drawPanelSurface (g, headerArea.toFloat(), kPanel, kAccent);
-    auto h = headerArea.reduced (10, 2);
+    auto h = headerArea.reduced (10, 3);
     auto mark = h.removeFromLeft (28).reduced (3, 7).toFloat();
     g.setColour (kAccent.withAlpha (0.15f));
     g.fillRoundedRectangle (mark, 5.0f);
@@ -1089,14 +1109,14 @@ void CleanupView::paint (juce::Graphics& g)
         const float hh = (i == 1 ? 14.0f : 8.0f);
         g.drawLine (x, mark.getCentreY() - hh * 0.5f, x, mark.getCentreY() + hh * 0.5f, 2.0f);
     }
-    g.setColour (kText); g.setFont (uiFont (17.0f, true));
+    auto brand = h.removeFromLeft (238);
+    g.setColour (kText);
+    g.setFont (uiFont (16.0f, true));
     g.drawText (cl::kDynamicEdition ? "DYNAMIC CLEANUP LAB" : "CLEANUP LAB",
-                h.removeFromLeft (cl::kDynamicEdition ? 278 : 156), juce::Justification::centredLeft);
-    if (missionBox.getX() - h.getX() >= 138)   // only when there is room before the mission selector
-    {
-        g.setColour (kMuted); g.setFont (uiFont (10.5f));
-        g.drawText ("JPK  /  MIX TRAINING", h.removeFromLeft (130), juce::Justification::centredLeft);
-    }
+                brand.removeFromTop (21), juce::Justification::centredLeft);
+    g.setColour (kMuted);
+    g.setFont (uiFont (9.5f));
+    g.drawText ("by Johan Plus Kei   /   v0.2.4", brand, juce::Justification::centredLeft);
 
     paintMissionCard (g, cardArea);
     paintToolHeaders (g);
@@ -1109,83 +1129,96 @@ void CleanupView::paintMissionCard (juce::Graphics& g, juce::Rectangle<int> area
     const auto& m = proc.mission();
     const auto& res = proc.getResult();
 
-    // Left: the learning task. A clear hierarchy separates objective, pass criteria and guidance.
-    auto left = area.reduced (16, 8);
-    left.removeFromRight (344);
-    drawEyebrow (g, left.removeFromTop (13), tr ("現在のミッション", "CURRENT MISSION"));
-    auto title = left.removeFromTop (25);
-    drawPill (g, title.removeFromLeft (48).reduced (0, 2).toFloat(), u8 (m.code), kGold, uiFont (10.5f, true));
-    title.removeFromLeft (8);
-    auto status = title.removeFromRight (100);
+    auto r = area.reduced (14, 12);
+    drawEyebrow (g, r.removeFromTop (16), tr ("LEARNING PATH", "LEARNING PATH"));
+
+    auto titleRow = r.removeFromTop (26);
+    drawPill (g, titleRow.removeFromLeft (48).reduced (0, 2).toFloat(), u8 (m.code), kGold, uiFont (10.5f, true));
+    titleRow.removeFromLeft (6);
+    auto status = titleRow.removeFromRight (76);
     if (res.valid)
-        drawPill (g, status.reduced (2, 4).toFloat(), res.pass ? tr ("合格", "PASS") : tr ("調整中", "WORKING"),
-                  res.pass ? kPass : kAccent, uiFont (10.5f, true));
-    g.setColour (kText); g.setFont (uiFont (16.0f, true));
-    g.drawFittedText (tr (m.titleJa, m.titleEn), title, juce::Justification::centredLeft, 1);
+        drawPill (g, status.reduced (1, 4).toFloat(), res.pass ? tr ("合格", "PASS") : tr ("進行中", "ACTIVE"),
+                  res.pass ? kPass : kAccent, uiFont (9.5f, true));
+    g.setColour (kText);
+    g.setFont (uiFont (15.0f, true));
+    auto title = r.removeFromTop (42);
+    g.drawFittedText (tr (m.titleJa, m.titleEn), title, juce::Justification::topLeft, 2);
 
-    auto goal = left.removeFromTop (23).reduced (0, 1);
-    g.setColour (kAccent.withAlpha (0.09f));
-    g.fillRoundedRectangle (goal.toFloat(), 5.0f);
-    g.setColour (kAccent); g.fillRoundedRectangle (juce::Rectangle<float> (goal.getX(), goal.getY() + 3.0f, 3.0f, goal.getHeight() - 6.0f), 1.5f);
-    g.setColour (kText); g.setFont (uiFont (12.5f, true));
-    g.drawText (tr ("目標  /  ", "GOAL  /  ") + tr (m.goalJa, m.goalEn), goal.reduced (10, 0), juce::Justification::centredLeft);
+    auto goalHead = r.removeFromTop (16);
+    drawEyebrow (g, goalHead, tr ("MISSION OBJECTIVE", "MISSION OBJECTIVE"));
+    auto goal = r.removeFromTop (60).reduced (0, 2);
+    g.setColour (kAccent.withAlpha (0.10f));
+    g.fillRoundedRectangle (goal.toFloat(), 6.0f);
+    g.setColour (kAccent);
+    g.fillRoundedRectangle (juce::Rectangle<float> ((float) goal.getX(), (float) goal.getY() + 5.0f, 3.0f, (float) goal.getHeight() - 10.0f), 1.5f);
+    g.setColour (kText);
+    g.setFont (uiFont (11.5f, true));
+    g.drawFittedText (tr (m.goalJa, m.goalEn), goal.reduced (10, 5), juce::Justification::topLeft, 4);
 
-    auto criteria = left.removeFromTop (21).reduced (0, 1);
-    drawPill (g, criteria.toFloat(), criteriaText(), kGold, uiFont (10.5f, true));
+    drawEyebrow (g, r.removeFromTop (16), tr ("PASS CRITERIA", "PASS CRITERIA"));
+    auto criteria = r.removeFromTop (52).reduced (0, 2);
+    g.setColour (kGold.withAlpha (0.10f));
+    g.fillRoundedRectangle (criteria.toFloat(), 6.0f);
+    g.setColour (kGold);
+    g.drawFittedText (criteriaText(), criteria.reduced (9, 5), juce::Justification::topLeft, 4);
 
-    if (! needsMethodChoice())
-    {
-        auto how = left.removeFromTop (29);
-        g.setColour (kText.withAlpha (0.84f)); g.setFont (uiFont (11.0f));
-        g.drawFittedText (tr ("最初の操作  /  ", "START HERE  /  ") + tr (m.hintJa, m.hintEn),
-                          how.reduced (2, 1), juce::Justification::centredLeft, 2);
-    }
+    drawEyebrow (g, r.removeFromTop (16), tr ("FIRST MOVE", "FIRST MOVE"));
+    auto how = r.removeFromTop (70).reduced (0, 2);
+    g.setColour (kText.withAlpha (0.88f));
+    g.setFont (uiFont (11.0f));
+    g.drawFittedText (needsMethodChoice() ? tr (m.hintJa, m.hintEn)
+                                         : tr (m.hintJa, m.hintEn),
+                      how, juce::Justification::topLeft, 4);
+
     if (hintLevel > 0)
     {
+        auto hint = r.removeFromTop (58).reduced (0, 2);
         juce::String h = tr ("ヒント①  ", "HINT 1  ") + cl::hintWhere (m, proc.getChallenge(), ja());
-        if (hintLevel > 1) h << "   " << tr ("ヒント②  ", "HINT 2  ") << cl::hintValues (m, proc.getChallenge(), ja());
-        auto hint = left.removeFromTop (juce::jmax (18, left.getHeight()));
-        g.setColour (juce::Colour (0xff9fd8ff).withAlpha (0.12f));
-        g.fillRoundedRectangle (hint.toFloat(), 4.0f);
-        g.setColour (juce::Colour (0xff9fd8ff)); g.setFont (uiFont (10.5f));
-        g.drawFittedText (h, hint.reduced (8, 2), juce::Justification::centredLeft, 2);
+        if (hintLevel > 1) h << "\n" << tr ("ヒント②  ", "HINT 2  ") << cl::hintValues (m, proc.getChallenge(), ja());
+        g.setColour (juce::Colour (0xff9fd8ff).withAlpha (0.10f));
+        g.fillRoundedRectangle (hint.toFloat(), 5.0f);
+        g.setColour (juce::Colour (0xff9fd8ff));
+        g.setFont (uiFont (10.5f));
+        g.drawFittedText (h, hint.reduced (8, 4), juce::Justification::topLeft, 3);
     }
 
-    // Right: source selection and monitor controls are grouped as a separate work area.
-    auto right = area.reduced (12, 8).removeFromRight (330);
-    g.setColour (kLine); g.drawVerticalLine (right.getX() - 8, (float) area.getY() + 12.0f, (float) area.getBottom() - 12.0f);
-    drawEyebrow (g, right.removeFromTop (14), tr ("素材とモニター", "SOURCE & MONITOR"));
-    right.removeFromTop (12);   // (the eyebrow above already names this area)
-    right.removeFromTop (26); // source selector row
-    right.removeFromTop (3);
-    g.setColour (kMuted); g.setFont (uiFont (10.5f, true));
-    g.drawText (tr ("聴き比べ", "A/B MONITOR"), right.removeFromTop (12), juce::Justification::centredLeft);
-    right.removeFromTop (26); // monitor buttons
-    right.removeFromTop (3);
-    right.removeFromTop (26); // level match + hints
-    right.removeFromTop (3);
-    auto progress = right.removeFromTop (16);
+    // A clear divider separates the learning brief from the audio workbench controls.
+    const float controlsY = (float) area.getBottom() - 280.0f;
+    g.setColour (kLine.brighter (0.25f));
+    g.drawHorizontalLine ((int) controlsY, (float) area.getX() + 12.0f, (float) area.getRight() - 12.0f);
+    auto controls = juce::Rectangle<int> (area.getX() + 14, (int) controlsY + 8, area.getWidth() - 28, area.getBottom() - (int) controlsY - 20);
+    drawEyebrow (g, controls.removeFromTop (16), tr ("AUDIO SOURCE", "AUDIO SOURCE"));
+    controls.removeFromTop (60); // source selector + material row are live child controls
+    controls.removeFromTop (7);
+    drawEyebrow (g, controls.removeFromTop (15), tr ("MONITOR / A-B", "MONITOR / A-B"));
+    controls.removeFromTop (56); // two rows of monitor buttons
+    controls.removeFromTop (4);
+    controls.removeFromTop (28); // level match button
+    controls.removeFromTop (3);
+    controls.removeFromTop (28); // hint button
+
     const int total = (int) cl::missions().size();
     int passed = 0;
     for (int i = 0; i < total; ++i) if (proc.isPassed (i)) ++passed;
-    g.setColour (kMuted); g.setFont (uiFont (10.5f, true));
-    g.drawText (tr ("進捗", "PROGRESS"), progress.removeFromLeft (48), juce::Justification::centredLeft);
-    g.setColour (kText); g.setFont (uiFont (10.5f, true));
-    g.drawText (juce::String (passed) + " / " + juce::String (total), progress.removeFromRight (42), juce::Justification::centredRight);
-    auto bar = progress.reduced (3, 5).toFloat();
-    g.setColour (kLine); g.fillRoundedRectangle (bar, 2.0f);
+    auto progressLabel = juce::Rectangle<int> (area.getX() + 14, area.getBottom() - 34, area.getWidth() - 28, 12);
+    g.setColour (kMuted);
+    g.setFont (uiFont (9.5f, true));
+    g.drawText (tr ("COURSE PROGRESS", "COURSE PROGRESS"), progressLabel.removeFromLeft (progressLabel.getWidth() - 42), juce::Justification::centredLeft);
+    g.drawText (juce::String (passed) + " / " + juce::String (total), progressLabel, juce::Justification::centredRight);
+    auto bar = juce::Rectangle<float> ((float) area.getX() + 14.0f, (float) area.getBottom() - 18.0f,
+                                       (float) area.getWidth() - 28.0f, 6.0f);
+    g.setColour (kLine);
+    g.fillRoundedRectangle (bar, 2.0f);
     if (total > 0)
     {
         g.setColour (kPass);
         g.fillRoundedRectangle (bar.withWidth (bar.getWidth() * (float) passed / (float) total), 2.0f);
     }
-
 }
 
-juce::String CleanupView::criteriaText() const { return cltext::criteriaText (proc); }   // text lives in CoachText.cpp
 
-juce::String CleanupView::coachText() const { return cltext::coachText (proc); }   // text lives in CoachText.cpp
-
+juce::String CleanupView::criteriaText() const { return cltext::criteriaText (proc); }
+juce::String CleanupView::coachText() const { return cltext::coachText (proc); }
 
 void CleanupView::paintToolHeaders (juce::Graphics& g)
 {

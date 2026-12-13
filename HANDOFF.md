@@ -4,10 +4,10 @@
      作業を終えるAIは、下の「現在地」を更新してから離れること。 -->
 
 ## 現在地（手動/AI更新欄）
-- 最終更新：2026-12-12 Claude（Opus 5.5）UI 第2弾をマージ・修正
-- バージョン（CMakeLists.txt）：0.2.3（GPT の UI 第2弾 Hybrid Learning Console をマージ。コンパイルエラー1件・つまみの針の向き・ヘッダー/素材欄の重なり・数値の桁表示を修正）
-- UI デザイン：第2弾まで main にマージ済み・ビルド/auval/テスト/スクショ確認済み。GPT の文章改善要望は UI_NOTES.md §3（未対応）。次の UI 改修も ui-design（main と同じ位置に更新）から
-- ビルド・auval：build.sh で両方（Cln1 / Dcl1）。DAW 実機での試聴は未確認。Windows 未確認。
+- 最終更新：2026-12-13 GPT UI第3弾 Three-column Learning Console 実装・テスト・ビルド完了
+- バージョン（CMakeLists.txt）：0.2.4（UI第3弾。by Johan Plus Kei / v0.2.4をヘッダーとAU/VST3 PRODUCT_NAMEに表示）
+- UI デザイン：ui-redesign ブランチで第3弾 Three-column Learning Console を実装中。mainには未マージ。詳細はUI_NOTES.md §8
+- ビルド・auval：第3弾のDspTest / DspTestDyn / ShotTest / ShotTestDyn PASS。AU / VST3 / Standalone Universal Binaryビルド完了。Cln1 / Dcl1 AU Validation PASS。ユーザー領域へインストール済み。DAW実機確認は第3弾変更後に再実施が必要。Windows未確認。
 - 済んだこと（直近）：
   - 分割：CL_DYNAMIC（CleanDSP.h）で章・道具・パラメーターを切り替え。仕様は SPEC.md「2本に分割」
   - Dynamic 3章：jpk-lab-core 0.1.2 ResonanceSuppressor（Web reso-lab 移植）、MovingRes 汚れ、ResoMeasure、3-1/3-2/3-3、9-2、GR 曲線（オレンジ）とサプレッサーのつまみ

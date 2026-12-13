@@ -199,3 +199,29 @@ HPF / LPF / Bell / Dynamic EQ / Gate / Resonance Suppressor と出力操作を�
 - 作業基点：ui-design と main が同一の v0.2.2（作業開始時点）。
 - 現在の ui-design にUI変更をコミット済み。main にはマージしていません。
 - UI_HANDOFF.md の規定に従い、CMake VERSION は 0.2.2 のままです。マージ・ビルド確認を行う担当側で、リポジトリ共通ルールに従ったバージョン更新を判断してください。
+
+
+## 8. UIデザイン第3弾：Three-column Learning Console（2026-12-13）
+
+### 方針
+第2弾の「既存レイアウトを装飾する」方針を終了し、1180×800の画面構成を再設計。Mission / Analysis / Tools / Result の機能境界を、左・中央・右の3カラムに再配置する。
+
+- 左：Learning Path。ミッションの目的・合格基準・最初の操作を上から読み、下部で素材選択・再生・A/Bモニター・音量合わせ・ヒント・コース進捗を操作。
+- 中央：Analysis。スペクトルを大きく確保し、下部に現在のミッションで使える道具を配置。
+- 右：Meter / Result。上部にVUと数値メーター、下部に判定と次の操作をまとめる。
+- ヘッダー：製品名、作者表記、バージョン、ミッション選択、難易度、主要操作を固定。
+
+### ブランド表記
+ヘッダーに by Johan Plus Kei / v0.2.4 を常時表示。AU/VST3のPRODUCT_NAMEにも作者名とバージョンを含める。CMake project versionは0.2.4。
+
+### 実装範囲
+- Source/PluginEditor.cpp の resized() を3カラム構成に変更。
+- paintMissionCard() を縦長のLearning Pathレールとして再構成。
+- ヘッダーに作者名・バージョンを追加。
+- CMakeLists.txt のバージョンとAU/VST3表示名を0.2.4に更新。
+- DSP、採点、ミッション定義、パラメーターID、音声処理は変更しない。
+
+### 検証状況
+- test/run.sh：DspTest / DspTestDyn / ShotTest / ShotTestDyn がすべて完了。全ミッション画像を確認し、モニター見出しとコース進捗バーの位置を追加修正。
+- ./build.sh：AU / VST3 / Standalone の全ターゲットをUniversal Binaryでビルド。AU Validation（Cln1 / Dcl1）は両方SUCCEEDED。ユーザー領域へインストール済み。旧名の重複バンドルを削除し、AU Validationを再実行して両方SUCCEEDED。
+- DAWでの動作確認はユーザーが別途実施済み。ただし今回のUI再設計後のAbleton実機確認は再実施が必要。
