@@ -5,6 +5,11 @@
 MIX の「クリーニング」を、判定つきのミッションで練習するプラグインです。きれいな素材に「答えの分かっている汚れ」を混ぜ、それを道具で取り除いて、元の音との差で採点します。
 Plug-ins for practising mix "cleaning" with judged missions: a known problem is added to clean audio, you remove it, and the result is scored against the original.
 
+| MSN020 Cleanup | MSN025 Dynamic Cleanup |
+|---|---|
+| [![MSN020 Cleanup](docs/after_v0.2.9_m11_ja.png)](https://github.com/kazufumi01/CleanupLab/releases/latest) | [![MSN025 Dynamic Cleanup](docs/after_v0.2.9_d31_reso.png)](https://github.com/kazufumi01/CleanupLab/releases/latest) |
+| 1-1 ランブル × ローカット（判定後）/ Rumble × Low Cut, judged | 3-1 動く共鳴 × サプレッサー / Moving resonances × suppressor |
+
 | Plug-in | 道具 / Tools | Study Note |
 |---|---|---|
 | **MSN020 Cleanup** | ローカット・ハイカット・ベルEQ・ノッチ / filters, bell EQ, notches | 初級 2 下ごしらえ・4 クリーニング / Basic 2 & 4 |
@@ -20,7 +25,7 @@ Mix Study Note シリーズは、番号順に立ち上げていくと卓の信�
 The Mix Study Note numbers follow the console signal flow, so opening them in order walks you through a mix.
 
 - 学習ノート / Study notes: https://kazufumi01.github.io/
-- 日本語でブログもやっています / I also write a blog in Japanese: https://jpk.seesaa.net/
+- 日本語での解説はブログで → [jpk.seesaa.net](https://jpk.seesaa.net/) / Japanese tutorials on my blog: [jpk.seesaa.net](https://jpk.seesaa.net/)
 
 © 2026 Johan Plus Kei. 無料で使えますが、無断の再配布・販売はできません（同梱の license.txt）。
 Free to use; please do not redistribute or sell (see license.txt). Uses JUCE and the VST3 SDK; VST is a trademark of Steinberg Media Technologies GmbH.
