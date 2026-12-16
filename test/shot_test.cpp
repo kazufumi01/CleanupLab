@@ -10,8 +10,11 @@ static void runAudio (CleanupProcessor& proc, double seconds)
     proc.pollAnalysis();
 }
 
-static void shot (CleanupProcessor& proc, const juce::File& dir, const juce::String& name)
+static void shot (CleanupProcessor& proc, const juce::File& dir, const juce::String& name, bool judged = true)
 {
+    // Judge mode (default): show the result as if Judge had been pressed now
+    if (judged) { proc.judged = proc.getResult(); proc.hasJudged = proc.getResult().valid; proc.judgedStale = false; proc.judgePendingAt = 0.0; }
+    else proc.clearJudgement();
     std::unique_ptr<juce::AudioProcessorEditor> ed (proc.createEditor());
     juce::Image img;
     juce::AudioBuffer<float> buf (2, 512); juce::MidiBuffer midi;
@@ -77,7 +80,8 @@ int main (int argc, char** argv)
     // 1-1: rumble × low cut, partially solved
     proc.setMission (idx ("1-1"));
     set (pid::hpfFreq, proc.getChallenge().items[0].freq * 1.2f); set (pid::hpfSlope, 3.0f);
-    runAudio (proc, 5.0); shot (proc, dir, "m11_ja");
+    runAudio (proc, 5.0); shot (proc, dir, "m11_unjudged", false);
+    shot (proc, dir, "m11_ja");
     proc.setJapanese (false); shot (proc, dir, "m11_en"); proc.setJapanese (true);
 
     // 1-3: mud × one bell, close answer
@@ -108,14 +112,6 @@ int main (int argc, char** argv)
     runAudio (proc, 4.0); proc.saveSlot();
     runAudio (proc, 1.0); shot (proc, dir, "m25_ja");
 
-    // 0-1: meter quiz (question open, meters visible)
-    proc.setMission (idx ("0-1"));
-    set (pid::monitor, 1.0f);
-    runAudio (proc, 4.0); shot (proc, dir, "m01_question");
-    proc.chooseMethod (1);
-    set (pid::hpfFreq, proc.getChallenge().items[0].freq * 1.3f); set (pid::hpfSlope, 3.0f);
-    set (pid::monitor, 2.0f);
-    runAudio (proc, 5.0); shot (proc, dir, "m01_answered");
     // level match: a +6 dB bell makes Processed louder; the match gain should go negative
     proc.setMission (idx ("1-3"));
     set (bandId (0, "Freq"), 1000.0f); set (bandId (0, "Gain"), 6.0f); set (bandId (0, "Q"), 0.7f);

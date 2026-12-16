@@ -4,21 +4,22 @@
      作業を終えるAIは、下の「現在地」を更新してから離れること。 -->
 
 ## 現在地（手動/AI更新欄）
-- 最終更新：2026-12-13 GPT UI第3弾 Three-column Learning Console 実装・テスト・ビルド完了
-- バージョン（CMakeLists.txt）：0.2.4（UI第3弾。by Johan Plus Kei / v0.2.4をヘッダーとAU/VST3 PRODUCT_NAMEに表示）
-- UI デザイン：ui-redesign ブランチで第3弾 Three-column Learning Console を実装中。mainには未マージ。詳細はUI_NOTES.md §8
-- ビルド・auval：第3弾のDspTest / DspTestDyn / ShotTest / ShotTestDyn PASS。AU / VST3 / Standalone Universal Binaryビルド完了。Cln1 / Dcl1 AU Validation PASS。ユーザー領域へインストール済み。DAW実機確認は第3弾変更後に再実施が必要。Windows未確認。
+- 2026-12-16 追記（Claude：v0.2.9）：「答え合わせ」ボタンをヘッダーから判定窓の［判定する］の右横へ移動（Pan & Width と同じ。シリーズ名：MSN020 Cleanup / MSN025 Dynamic Cleanup / MSN065 Pan&Width）。画面：`docs/after_v0.2.9_*.png`
+- 2026-12-16 追記（Claude：v0.2.8）：判定を Pan & Width Lab と同じ「判定する」ボタン方式に変更（既定＝判定後に表示、「点数を常に表示」で従来の常時表示。uiState `liveScore`）。判定窓を左カラム下から、アナライザー右の幅330pxの列へ移動し、見出し・文字サイズを Pan と同じに（書体は不変）。Judge モードでは合格記録も判定時のみ。DAW表示名を `MSN020 Cleanup` / `MSN025 Dynamic Cleanup`、UI タイトルを `Mix Study Note 020 Cleanup` / `Mix Study Note 025 Dynamic Cleanup` に変更（PLUGIN_CODE・BUNDLE_ID は不変）。画面：`docs/after_v0.2.8_*.png`。旧名バンドルは `~/Developer/_drops/msn_rename_20261216/` に退避。DAW 実機は未確認
+- 最終更新：2026-12-16（Antigravity：v0.2.7 レッスン0削除・戻るボタン追加・診断メーター撤去の実装・テスト・Universalビルド完了）
+- バージョン（CMakeLists.txt）：0.2.7（+0.0.1 済。ヘッダーに `by Johan Plus Kei / v0.2.7` 表示）
+- UI デザイン：ui-redesign ブランチで v0.2.7 を実装完了。mainには未マージ。詳細は `UI_NOTES.md` §10 および `docs/after_v0.2.7_*.png`
+- ビルド・auval・実機確認：v0.2.7 の DspTest / DspTestDyn ALL PASS、ShotTest / ShotTestDyn 全19枚出力・視覚確認済。AU / VST3 / Standalone Universal Binary（`arm64;x86_64`）ビルド＆ユーザー領域へインストール完了。`Cln1` / `Dcl1` ともに `AU VALIDATION SUCCEEDED`。v0.2.7 変更後の DAW 実機確認は未確認（v0.2.5 までは確認済）。Windows 実機未検証。
 - 済んだこと（直近）：
+  - v0.2.7 整理：レッスン 0（`0-1` / `0-2`）を削除（静的版は全13ミッション）、2-6 文言からメーター参照を削除。診断メーターブリッジ（`MeterPanel`・`Meters` トグル・`vuRefBox`・`resetIBtn`）を UI から完全撤去（`OUTPUT` セクションの縦型出力LEDメーターのみ維持）。ヘッダーのミッション選択欄の左隣に「`◀ 戻る` / `◀ Prev`」ボタンを追加（先頭・末尾時は無効化）
+  - v0.2.6 UI第4弾：左カラム（幅340px）に `MISSION BRIEF` と `JUDGE & COACH` を上下統合し、右 `1030px` をフルワイドEQアナライザー＋ハードウェアEQチャンネルストリップへ拡大（静的版の自由練習もタブ切替なしの1列ストリップ化）
   - 分割：CL_DYNAMIC（CleanDSP.h）で章・道具・パラメーターを切り替え。仕様は SPEC.md「2本に分割」
-  - Dynamic 3章：jpk-lab-core 0.1.2 ResonanceSuppressor（Web reso-lab 移植）、MovingRes 汚れ、ResoMeasure、3-1/3-2/3-3、9-2、GR 曲線（オレンジ）とサプレッサーのつまみ
-  - test：DspTest / DspTestDyn / ShotTest / ShotTestDyn（スクショは m*.png と d*.png）。CL_RESO=1 で共鳴の表、CL_RESO2=1 で設定探索
-  - UI第2弾：Source/PluginEditor.h/.cpp に共通LookAndFeelとベクターUIパーツを追加。UI_NOTES.md §7、DECISIONS.md に記録
+  - Dynamic 3章：jpk-lab-core 0.1.2 ResonanceSuppressor（Web reso-lab 移植）、MovingRes 汚れ、ResoMeasure、3-1/3-2/3-3、9-2
 - 次にやること：
-  1. DAW 実機で両プラグインの読み込み・遅延補正（Dynamic は 2048 サンプル）・各ミッションの基準を確認
-  2. 実素材（ボーカル・ギター）で 3-1〜3-3 の基準確認（Demo は倍音の山が多いので削りすぎが出やすい）
-  3. 2-4（Q 選択）のキャリブレーション
-  4. UI_NOTES.md §3 の文章改善（目標を1文に、アドバイスは次の一手を先頭に、用語・単位の統一）
-  5. ベータ準備（push・リリースは最終確認後）
+  1. DAW 実機で v0.2.7 の新UI（戻るボタン・メーター撤去後の全ミッション）および両プラグインの読み込みを確認
+  2. 問題なければローカル git commit および ui-redesign ブランチから main へのマージ判断
+  3. 必要に応じて実素材（ボーカル・ギター）での 3-1〜3-3 基準や 2-4（Q 選択）のキャリブレーション、UI_NOTES.md §3 の文章改善
+  4. ベータ準備（push・リリースは最終確認後）
 - ハマっている点・注意：
   - 静的版にはダイナミック・ゲート・サプレッサーのパラメーターがない。readChainParams は無い ID を 0 として読む。エディターの添付も版で分けている
   - サプレッサーは常に N=2048 遅延。参照信号（Clean/Dirty ほか）も同じだけ遅らせている
@@ -27,8 +28,65 @@
 ## 作業ログ（自動スナップショット・直近3件保持）
 <!-- handoff.sh とライフサイクルフックがここを自動更新する。手で消さない。 -->
 <!-- AUTO-SNAPSHOT-START -->
-### スナップショット 2026-12-10 09:26
-- CMake VERSION: `（CMakeLists.txt なし）`
-- Git管理: なし（直近更新ファイル上位5件）:
-  - `Source/StemSynth.h`
+### スナップショット 2026-12-16 07:54
+- CMake VERSION: `0.2.7`
+- ブランチ: `ui-redesign`
+- 未コミット変更:
+  - ` M CMakeLists.txt`
+  - ` M DECISIONS.md`
+  - ` M HANDOFF.md`
+  - ` M SPEC.md`
+  - ` M Source/Missions.h`
+  - ` M Source/PluginEditor.cpp`
+  - ` M Source/PluginEditor.h`
+  - ` M UI_NOTES.md`
+  - ` M test/dsp_test.cpp`
+  - ` M test/shot_test.cpp`
+  - `?? docs/`
+- 直近コミット（5件）:
+  - a89013a 12-13 16:24 Redesign Cleanup Lab learning console UI
+  - df30065 12-12 23:43 0.2.3: fix UI pass 2 (missing LookAndFeel member, knob needle angle, header/source label overlap, number formatting, cap score when not passed)
+  - 90d9782 12-12 23:19 Merge ui-design pass 2 (GPT): LabLookAndFeel, panel/badge helpers, mission card layout
+  - 63e0595 12-12 23:14 Update project handoff for second-pass UI redesign
+  - d1b51c7 12-12 23:14 Record second-pass Cleanup Lab UI design decision
+
+### スナップショット 2026-12-15 23:38
+- CMake VERSION: `0.2.6`
+- ブランチ: `ui-redesign`
+- 未コミット変更:
+  - ` M CMakeLists.txt`
+  - ` M DECISIONS.md`
+  - ` M HANDOFF.md`
+  - ` M SPEC.md`
+  - ` M Source/PluginEditor.cpp`
+  - ` M Source/PluginEditor.h`
+  - ` M UI_NOTES.md`
+  - `?? docs/`
+- 直近コミット（5件）:
+  - a89013a 12-13 16:24 Redesign Cleanup Lab learning console UI
+  - df30065 12-12 23:43 0.2.3: fix UI pass 2 (missing LookAndFeel member, knob needle angle, header/source label overlap, number formatting, cap score when not passed)
+  - 90d9782 12-12 23:19 Merge ui-design pass 2 (GPT): LabLookAndFeel, panel/badge helpers, mission card layout
+  - 63e0595 12-12 23:14 Update project handoff for second-pass UI redesign
+  - d1b51c7 12-12 23:14 Record second-pass Cleanup Lab UI design decision
+
+### スナップショット 2026-12-15 23:35
+- CMake VERSION: `0.2.6`
+- ブランチ: `ui-redesign`
+- 未コミット変更:
+  - ` M CMakeLists.txt`
+  - ` M DECISIONS.md`
+  - ` M HANDOFF.md`
+  - ` M SPEC.md`
+  - ` M Source/PluginEditor.cpp`
+  - ` M Source/PluginEditor.h`
+  - ` M UI_NOTES.md`
+  - `?? docs/`
+- 直近コミット（5件）:
+  - a89013a 12-13 16:24 Redesign Cleanup Lab learning console UI
+  - df30065 12-12 23:43 0.2.3: fix UI pass 2 (missing LookAndFeel member, knob needle angle, header/source label overlap, number formatting, cap score when not passed)
+  - 90d9782 12-12 23:19 Merge ui-design pass 2 (GPT): LabLookAndFeel, panel/badge helpers, mission card layout
+  - 63e0595 12-12 23:14 Update project handoff for second-pass UI redesign
+  - d1b51c7 12-12 23:14 Record second-pass Cleanup Lab UI design decision
 <!-- AUTO-SNAPSHOT-END -->
+
+- Naming rule: host/plugin product names are `Cleanup Lab` and `Dynamic Cleanup Lab`; `by Johan Plus Kei` and version are UI-only branding.

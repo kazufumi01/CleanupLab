@@ -225,3 +225,32 @@ HPF / LPF / Bell / Dynamic EQ / Gate / Resonance Suppressor と出力操作を�
 - test/run.sh：DspTest / DspTestDyn / ShotTest / ShotTestDyn がすべて完了。全ミッション画像を確認し、モニター見出しとコース進捗バーの位置を追加修正。
 - ./build.sh：AU / VST3 / Standalone の全ターゲットをUniversal Binaryでビルド。AU Validation（Cln1 / Dcl1）は両方SUCCEEDED。ユーザー領域へインストール済み。旧名の重複バンドルを削除し、AU Validationを再実行して両方SUCCEEDED。
 - DAWでの動作確認はユーザーが別途実施済み。ただし今回のUI再設計後のAbleton実機確認は再実施が必要。
+
+
+## v0.2.5 follow-up
+- Default editor size widened to 1400×800 to give the central EQ/spectrum plot a more natural landscape aspect ratio.
+- Meter panel restores the Low <40Hz and High >14kHz diagnostic rows required by the low/high-band missions.
+- Meter panel height restored to 330px so all six rows remain readable.
+
+- Product/bundle display names remain `Cleanup Lab` and `Dynamic Cleanup Lab`; author and version are shown only inside the plugin UI.
+
+
+## 9. UIデザイン第4弾：Modern Analyzer Canvas + Classic Hardware EQ Console（v0.2.6 / 2026-12-15）
+
+### 9.1 デザイン方針
+最新のEQプラグイン（Pro-Q / Kirchhoff-EQ / Soothe 系の高視認アナライザー）と定番ハードウェアEQ（SSL / API / Manley 系の触覚的なチャンネルストリップ）を融合した構成へ刷新。
+
+- **不要なメーターの既定非表示化**：メーター比較が課題に必要な3ミッション（`0-1`、`0-2`、`2-6`）でのみアナライザー右側に「診断メーターブリッジ（アナログVU＋Peak/RMS/VU/LUFS-M/LUFS-I/`<40Hz`/`14kHz<` 7行表）」を自動展開。それ以外の22ミッションでは既定で閉じ、右側 `1030px` 幅すべてをEQアナライザーとハードウェアEQデッキに割り当てる（上部モニターバーの `Meters` ボタンで任意開閉も可）。
+- **左サイドバーへの学習情報集約（幅 `340px`）**：上段に `MISSION BRIEF`（進捗バー・目標・合格基準・やり方・2段階ヒント）、下段に `JUDGE & COACH`（スコア・測定バー・3案比較表・アドバイス／答え合わせ）を上下統合し、学習時の視線移動を左レールに一本化。
+- **最新モダンEQアナライザー（通常時 `1030×452px`）**：
+  - 上部に `SOURCE & MONITOR` コンソールバー（Input/Demo/Sample、再生、自照式LEDモニター4連 `Clean / Dirty / Processed / Delta`、音量そろえ、Meters トグル）を直結。
+  - 音響帯域ルーラー（`SUB` / `LOW` / `LOW-MID` / `MID` / `PRESENCE` / `AIR`）、対数サブグリッド、バンド別半透明レスポンスシェード、Dynamic EQ の最大 Range 破線プレビュー＆動的GRシェード、Resonance Suppressor の帯域外カーテン＆アンバー削減波形、ノード近傍のインライン数値リードアウトピル、Option(Alt)+クリックでの 0dB / 初期値リセットを追加。
+- **定番ハードウェアEQチャンネルストリップ（`1030×218px`）**：
+  - ブラッシュド・アノダイズド・アルミ筐体＋四隅ビス＋彫り込みモジュールベイ。
+  - 11点目盛りドット・アルミキャップ・機能別カラーリング・厳密な `0.0 dB` 角度基点のバイポーラアーク＆デテント刻印を備えたハードウェアノブ、自照式ジュエルLED `IN` スイッチ、バンドON連動LEDピップ付きバンクスイッチ、16段縦型LED GRメーター、および `OUTPUT` セクションの18段縦型LED出力レベルメーターを実装。
+  - 静的版の全ミッション（自由練習 `9-1` / `9-2` を含む）でタブ切替が不要となり、HPF・LPF・6バンドパラメトリックEQ・OUTPUT が1列のチャンネルストリップとして常時展開される。
+
+## 10. v0.2.7 整理（2026-12-16）
+- レッスン 0（「0. メーターで見つける」`0-1` / `0-2`）を削除し、静的版を全13ミッション構成に変更。`2-6` の誘導文からメーター参照記述を削除。
+- 診断メーターブリッジ（`MeterPanel`・上部 `Meters` トグルボタン・`vuRefBox` / `resetIBtn`）を UI から完全撤去（`OUTPUT` セクションの縦型出力LEDメーターのみ維持）。
+- ヘッダーのレッスン選択欄（`missionBox`）の左隣に「`◀ 戻る` / `◀ Prev`」ボタンを追加し、先頭・末尾ミッション時は適切に無効化する制御を実装。

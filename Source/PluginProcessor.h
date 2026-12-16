@@ -68,7 +68,14 @@ public:
 
     juce::AudioProcessorEditor* createEditor() override;
     bool hasEditor() const override { return true; }
-    const juce::String getName() const override { return cl::kDynamicEdition ? "Dynamic Cleanup Lab" : "Cleanup Lab"; }
+    const juce::String getName() const override
+    {
+       #ifdef JucePlugin_Name
+        return JucePlugin_Name;   // MSN020 Cleanup / MSN025 Dynamic Cleanup (CMakeLists.txt)
+       #else
+        return cl::kDynamicEdition ? "MSN025 Dynamic Cleanup" : "MSN020 Cleanup";
+       #endif
+    }
     bool acceptsMidi() const override { return false; }
     bool producesMidi() const override { return false; }
     double getTailLengthSeconds() const override { return 0.0; }
@@ -128,6 +135,15 @@ public:
     float recentGrMax (int k) const { return grRecent[(size_t) juce::jlimit (0, cl::kNumDyn - 1, k)]; }
     float recentGateGrMin() const { return gateRecentMin; }
     float recentGateGrMax() const { return gateRecentMax; }
+    // judging: "game" = the result appears only after Judge (default, same as Pan & Width Lab), "live" = always shown
+    bool isLiveScore() const { return (bool) uiState.getProperty ("liveScore", false); }
+    void setLiveScore (bool b) { uiState.setProperty ("liveScore", b, nullptr); }
+    MissionResult judged;                 // snapshot taken by Judge
+    bool hasJudged = false, judgedStale = false;
+    double judgePendingAt = 0.0;          // ms (Time::getMillisecondCounterHiRes) when a requested judgement is taken
+    double lastToolChange = 0.0;
+    void clearJudgement() { hasJudged = judgedStale = false; judgePendingAt = 0.0; }
+
     bool isRevealed() const { return revealed; }
     void setRevealed (bool r) { revealed = r; }
 

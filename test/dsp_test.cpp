@@ -463,10 +463,16 @@ int main()
     expect (bestLp > k0.score + 10.0f, "some LPF should improve hiss");
 
     // ===== Mission calibration (ReduceNoise) =====
+    auto idxOf = [] (const char* code)
+    {
+        for (int i = 0; i < (int) missions().size(); ++i)
+            if (juce::String (missions()[(size_t) i].code) == code) return i;
+        return 0;
+    };
     std::printf ("\n== rumble missions (seeds 1..3, edge printed) ==\n");
     for (uint32_t seed = 1; seed <= 3; ++seed)
     {
-        auto sp = makeMissionDirt (7, seed); // 2-1 rumble
+        auto sp = makeMissionDirt (idxOf ("2-1"), seed); // 2-1 rumble
         std::printf (" rumble edge %.1f Hz level %.1f dB\n", sp.items[0].freq, sp.items[0].gainDb);
         for (int sl : { 1, 2, 3 })
             for (float k : { 0.6f, 0.8f, 1.0f, 1.25f, 1.6f })
@@ -491,7 +497,7 @@ int main()
     std::printf ("\n== hum missions ==\n");
     for (uint32_t seed = 1; seed <= 2; ++seed)
     {
-        auto sp = makeMissionDirt (9, seed); // 2-3 hum
+        auto sp = makeMissionDirt (idxOf ("2-3"), seed); // 2-3 hum
         const int nh = (int) sp.items[0].q;
         std::printf (" hum %.0f Hz x%d level %.1f dB\n", sp.items[0].freq, nh, sp.items[0].gainDb);
         ChainParams all; for (int k = 0; k < nh; ++k) { all.bOn[(size_t) k] = true; all.bFreq[(size_t) k] = sp.items[0].freq * (k + 1); all.bGain[(size_t) k] = -20.0f; all.bQ[(size_t) k] = 90.0f; }
@@ -503,46 +509,13 @@ int main()
     }
     std::printf ("\n== HF noise ==\n");
     {
-        auto sp = makeMissionDirt (3, 3);
+        auto sp = makeMissionDirt (idxOf ("1-2"), 3);
         std::printf (" hf edge %.0f level %.1f\n", sp.items[0].freq, sp.items[0].gainDb);
         for (int sl : { 1, 2, 3 }) for (float k : { 0.7f, 0.85f, 1.0f })
         { ChainParams l2; l2.lpfOn = true; l2.lpfSlope = sl; l2.lpfFreq = sp.items[0].freq * k; run (sp, l2, 0, 6.0); char nm[64]; std::snprintf (nm, sizeof nm, "LPF %d @ %.0f", 6 << sl, l2.lpfFreq); noiseReport (nm); }
     }
 
     dynCalib();
-
-    // ===== Meter quiz verification: clean vs dirty deltas =====
-    std::printf ("\n== meter deltas (Dirty - Clean) ==\n");
-    for (int mi : { 0, 1 })
-        for (uint32_t seed = 1; seed <= 3; ++seed)
-            for (int var : { 0, 2 })
-            {
-                auto sp = makeMissionDirt (mi, seed);
-                const double fs = 48000.0; const int blk = 512;
-                StemSynth demo; demo.prepare (fs); demo.setVariation (var);
-                DirtEngine dirt; dirt.prepare (fs); dirt.apply (sp);
-                jpk::MeterBank mb; mb.prepare (fs);
-                juce::AudioBuffer<float> buf (2, blk), clean (2, blk);
-                std::array<double, jpk::kNumMeterKinds> sumC {}, sumD {}; int cnt = 0;
-                for (int b = 0; b < (int) (10.0 * fs / blk); ++b)
-                {
-                    float L[4], R[4];
-                    for (int i = 0; i < blk; ++i) { demo.getSampleFrame (i, L, R); buf.setSample (0, i, 0.7f * (L[0] + L[1] + L[2] + L[3])); buf.setSample (1, i, 0.7f * (R[0] + R[1] + R[2] + R[3])); }
-                    demo.advance (blk);
-                    clean.makeCopyOf (buf); dirt.process (buf);
-                    const juce::AudioBuffer<float>* bufs[3] { &clean, &buf, &buf };
-                    mb.process (bufs, 2, blk, -18.0);
-                    if (b > 200)
-                    {
-                        for (int k = 0; k < jpk::kNumMeterKinds; ++k) { sumC[(size_t) k] += mb.get (0, k); sumD[(size_t) k] += mb.get (1, k); }
-                        ++cnt;
-                    }
-                }
-                std::printf (" %s seed%u var%d:", missionAt (mi).code, seed, var);
-                const char* nm[jpk::kNumMeterKinds] { "Peak", "RMS", "VU", "LUFS-M", "LUFS-S", "LUFS-I", "<40", ">14k" };
-                for (int k = 0; k < jpk::kNumMeterKinds; ++k) std::printf (" %s %+5.1f", nm[k], (sumD[(size_t) k] - sumC[(size_t) k]) / cnt);
-                std::printf ("\n");
-            }
 
     // --- random challenges, untouched: sanity of 'before' score range
     for (int i = 0; i < 4; ++i)

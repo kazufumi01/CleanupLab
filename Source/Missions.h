@@ -1,6 +1,6 @@
 #pragma once
 // Cleanup Lab — mission curriculum (two editions, see CL_DYNAMIC in CleanDSP.h).
-//  Cleanup Lab:          0 meters / 1 one tool / 2 choose the method / 9 free practice  (static tools)
+//  Cleanup Lab:          1 one tool / 2 choose the method / 9 free practice  (static tools)
 //  Dynamic Cleanup Lab:  1 dynamic EQ / 2 gate / 3 resonance suppressor / 9 free practice
 #include "CleanDSP.h"
 
@@ -102,18 +102,6 @@ inline const std::vector<Mission>& missions()
           "3章の比べっこを思い出して。", "Remember the comparison in chapter 3.",
           0, 3, Goal::ResoMatch, 60.0f, 0.9f, 0.0f, DirtKind::MovingRes, MethodQ::None, 2, -1, false, true },
 #else
-        { "0-1", "メーターで低域ノイズを見つける", "Find low noise with the meters",
-          "耳ではほぼ聞こえない低域ノイズを、メーターの差で見つけて、ローカットで減らす",
-          "Spot a nearly inaudible low noise from the meter readings, then reduce it with the low cut",
-          "右のメーターで Clean と Dirty の差（Δ）を見比べます。Peak・RMS・VU・LUFS・<40Hz のどれが大きく動いた？",
-          "Compare Clean and Dirty (Δ) on the meters. Which of Peak, RMS, VU, LUFS and <40 Hz moved the most?",
-          kToolHpf, 0, Goal::ReduceNoise, 10.0f, 1.0f, 0.0f, DirtKind::SubRumble, MethodQ::MeterQuizLow },
-        { "0-2", "メーターで高域ノイズを見つける", "Find HF noise with the meters",
-          "高域ノイズでメーターの反応の違いを確かめて、ハイカットで減らす",
-          "See how the meters react to HF noise, then reduce it with the high cut",
-          "今度は高域。RMS と LUFS、上がり方が大きいのはどっち？ 14kHz< のメーターも見て。",
-          "Now the highs. Which rises more, RMS or LUFS? Check the >14 kHz meter too.",
-          kToolLpf, 0, Goal::ReduceNoise, 6.0f, 1.0f, 0.0f, DirtKind::HfNoise, MethodQ::MeterQuizHigh },
         { "1-1", "ランブル × ローカット", "Rumble × Low Cut",
           "低域のゴロゴロを、本体の低音を残したまま減らす", "Reduce the rumble while keeping the source's bass",
           "Dirty と Clean を聴き比べ、ゴロゴロの上端を探します。H の四角を左右にドラッグ。上げすぎると本体の低音が減ります。",
@@ -167,8 +155,8 @@ inline const std::vector<Mission>& missions()
           kToolHpf, 0, Goal::ReduceNoise, 6.0f, 1.0f, 0.0f, DirtKind::Rumble, MethodQ::MultiAnswer },
         { "2-6", "取るべきノイズか判断する", "Should this noise be removed?",
           "かすかな高域ノイズがある。処理するかどうかを先に決め、本体を変えない（この章は基準固定）", "There is faint HF noise. Decide first whether to treat it, and keep the source unchanged (fixed limits)",
-          "まず方法を選びます。Dirty と Clean を何度か切り替えて、曲の中で本当に聞こえるか確かめて。メーターの 14kHz< も見てみましょう。",
-          "Choose first. Switch Dirty/Clean a few times: can you actually hear it in the music? Check the 14 kHz< meter too.",
+          "まず方法を選びます。Dirty と Clean を何度か切り替えて、曲の中で本当に聞こえるか確かめて。",
+          "Choose first. Switch Dirty/Clean a few times: can you actually hear it in the music?",
           kToolLpf, 0, Goal::ReduceNoise, 0.0f, 0.3f, 0.0f, DirtKind::Faint, MethodQ::Restraint },
 
 

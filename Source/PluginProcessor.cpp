@@ -462,7 +462,7 @@ void CleanupProcessor::pollAnalysis()
     if (m.method == cl::MethodQ::Restraint)   // the decision is part of the answer
         r.pass = r.pass && methodChoice == correctMethod();
     if (r.valid && ! r.pass) r.score = std::min (r.score, 89.0f);   // never show a full score next to "not yet"
-    if (r.pass && ! isPassed (missionIdx)) markPassed (missionIdx);
+    if (r.pass && isLiveScore() && ! isPassed (missionIdx)) markPassed (missionIdx);   // Judge mode: marked when judged (editor)
     result = r;
 }
 
@@ -493,6 +493,7 @@ void CleanupProcessor::applyMission (int idx, uint32_t seed, int choice)
     }
     dirtPending = true;
     revealed = false;
+    clearJudgement();
     for (auto& s : slots) s = {};
     analyzer.reset();
     meters.requestIntegratedReset();
