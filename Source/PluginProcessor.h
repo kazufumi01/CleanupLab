@@ -7,6 +7,7 @@
 #include "StemSynth.h"
 #include "LevelMatch.h"
 #include "SampleSource.h"
+#include "MyMix.h"
 
 namespace pid
 {
@@ -89,13 +90,24 @@ public:
 
     // ---- missions (message thread) ----
     int getMissionIndex() const { return missionIdx; }
-    const cl::Mission& mission() const { return cl::missionAt (missionIdx); }
+    const cl::Mission& mission() const { return isMyMix() ? cl::myMixMission() : cl::missionAt (missionIdx); }
     void setMission (int idx);                 // new problem for this mission, tools reset
     void retryMission() { setMission (missionIdx); }
     int getMethodChoice() const { return methodChoice; }
     void chooseMethod (int choice);            // method question answer, or answer slot for MultiAnswer
     int correctMethod() const { return cl::correctMethod (mission(), challenge); }
-    cl::ToolSet getTools() const { return cl::toolsFor (mission(), challenge, methodChoice); }
+    cl::ToolSet getTools() const { return isMyMix() ? cl::myMixTools() : cl::toolsFor (mission(), challenge, methodChoice); }
+
+    // ---- My Mix / Lessons (common spec: Claude doc "MSN共通仕様案：自分の曲モード") ----
+    jpk::lab::Mode getMode() const { return (jpk::lab::Mode) modeA.load(); }
+    bool isMyMix() const { return modeA.load() == (int) jpk::lab::Mode::MyMix; }
+    void setMode (jpk::lab::Mode m);
+    int getRole() const { return juce::jlimit (0, jpk::lab::kNumRoles - 1, (int) uiState.getProperty ("role", 0)); }
+    void setRole (int r) { uiState.setProperty ("role", juce::jlimit (0, jpk::lab::kNumRoles - 1, r), nullptr); }
+    bool useSuppressor() const { return resoOnA.load(); }          // Dynamic edition, My Mix: off = latency 0
+    void setUseSuppressor (bool b);
+    std::vector<jpk::lab::GuideItem> guideItems() const;
+    std::atomic<bool> compareHeld { false };
     const MissionResult& getResult() const { return result; }
     const std::array<AnswerSlot, 3>& getSlots() const { return slots; }
     void saveSlot();                           // MultiAnswer: store the current answer
@@ -158,6 +170,9 @@ private:
     void applyMission (int idx, uint32_t seed, int choice);
     void prepareTools();                       // reset chain and switch on the tools the mission allows
     void publishTools();
+    void updateLatency();
+    void resetMyMixTools();
+    static juce::StringArray myMixIds();
     void setParam (const juce::String& id, float plain);
 
     double sr = 48000.0;
@@ -198,6 +213,8 @@ private:
     std::atomic<int> demoStem { -1 };   // −1 = full mix, 0..3 = one stem (gate missions)
     std::atomic<int> allowBands { cl::kNumBands }, lockSlope { -1 }, allowDyn { cl::kNumDyn }, lockDynType { -1 };
     std::atomic<float> lockQ { 0.0f };
+    std::atomic<int> modeA { (int) jpk::lab::Mode::MyMix };
+    std::atomic<bool> resoOnA { false };
 
     juce::AudioBuffer<float> cleanBuf, dirtyBuf, noiseBuf, noiseOutBuf, cleanOutBuf;
     std::array<std::vector<float>, cl::kNumSig> mono;

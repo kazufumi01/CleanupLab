@@ -137,6 +137,8 @@ private:
     void updateOutputMeter();
     void layoutTools (juce::Rectangle<int> area);
     void paintMissionCard (juce::Graphics&, juce::Rectangle<int>);
+    void paintMyMixCard (juce::Graphics&, juce::Rectangle<int>);
+    void paintGuide (juce::Graphics&, juce::Rectangle<int>);
     void paintMonitorBar (juce::Graphics&, juce::Rectangle<int>);
     void paintResultPanel (juce::Graphics&, juce::Rectangle<int>);
     void paintToolHeaders (juce::Graphics&);
@@ -162,6 +164,11 @@ private:
     using CA = juce::AudioProcessorValueTreeState::ComboBoxAttachment;
 
     juce::ComboBox missionBox, sourceBox, demoBox, sampleBox;
+    juce::TextButton modeMyBtn, modeLessonBtn, compareBtn;   // header: My Mix | Lessons, hold to hear the input
+    juce::ToggleButton resoUseBtn;                            // Dynamic edition, My Mix: use the suppressor (adds latency)
+    juce::ComboBox roleBox;
+    std::vector<jpk::lab::GuideItem> guide;
+    int lastMode = -1, guideTick = 0;
     juce::TextButton matchBtn, playBtn, calibBtn;
     juce::Array<juce::File> sampleFiles;
     void refreshSampleList();

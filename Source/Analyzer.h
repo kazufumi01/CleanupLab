@@ -193,6 +193,15 @@ public:
         }
         if (ni <= 0.0) return r;
         r.reductionDb = (float) (10.0 * std::log10 ((ni + 1.0e-20) / (no + ni * 1.0e-6)));
+        fillProgramme (r, 0.0, 1.0e9);
+        return r;
+    }
+
+    /** My Mix: only the programme change (damage / boost), no noise signals needed. Bands beyond your own HPF/LPF are not counted. */
+    NoiseResult computeProgramme (double ignoreBelowHz = 0.0, double ignoreAboveHz = 1.0e9) const { NoiseResult r; fillProgramme (r, ignoreBelowHz, ignoreAboveHz); return r; }
+
+    void fillProgramme (NoiseResult& r, double ignoreBelowHz, double ignoreAboveHz) const
+    {
         const std::vector<double> none;
         double cMax = 0.0; std::array<double, kNumScoreBands> C {}, Q {};
         for (int k = 0; k < kNumScoreBands; ++k) { C[(size_t) k] = bandPower (kClean, k, none); Q[(size_t) k] = bandPower (kCleanProc, k, none); cMax = std::max (cMax, C[(size_t) k]); }
@@ -200,13 +209,13 @@ public:
         {
             const double fc = scoreBandCentre (k);
             if (fc < 39.0 || fc > 13000.0) continue;     // musically relevant range: 40 Hz … 12.5 kHz
+            if (fc <= ignoreBelowHz || fc >= ignoreAboveHz) continue;
             if (C[(size_t) k] < cMax * 1.0e-3) continue; // only bands within 30 dB of the loudest
             const double e = 10.0 * std::log10 ((Q[(size_t) k] + 1.0e-20) / (C[(size_t) k] + 1.0e-20));
             if (-e > r.damageDb) { r.damageDb = (float) -e; r.damageFreq = (float) scoreBandCentre (k); }
             r.boostDb = std::max (r.boostDb, (float) e);
         }
         r.valid = gatedSeconds >= 2.0;
-        return r;
     }
 
     static bool isDirtBand (const DirtSpec& spec, int k)

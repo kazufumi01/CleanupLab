@@ -17,6 +17,8 @@ Plug-ins for practising mix "cleaning" with judged missions: a known problem is 
 
 - 使い方：ミッションを選び、耳で調整して［判定する］。［答え合わせ］で隠れていた汚れが分かります。
   Pick a mission, adjust by ear, press **Judge**. **Reveal** shows the hidden problem.
+- **自分の曲 / My Mix**（0.2.10〜、DAW の既定）：自分のトラックに挿して、同じ道具（020：フィルター・ベルEQ、025：ダイナミックEQ・ゲート・サプレッサー）をそのまま使えます。目安ランプ（点数なし）で削りすぎ・持ち上げすぎを知らせます。025 のサプレッサーはスイッチでオンにしたときだけレイテンシー 2048 samples。［練習］に切り替えるとミッションに戻ります。
+  **My Mix** (0.2.10+, default in a DAW): use the same tools on your own track, with guide lights (no score). The 025 suppressor adds 2048 samples of latency only when switched on. Switch to **Lessons** for the missions.
 - ダウンロード / Download: [Releases](https://github.com/kazufumi01/CleanupLab/releases/latest)
   - Mac（macOS 11+、AU / VST3 / Standalone）：`*-mac.pkg` インストーラー、または `*-mac.zip`（手動。zip 内の HOW_TO_INSTALL.txt を参照）
     Mac: `*-mac.pkg` installer, or `*-mac.zip` for manual install (see HOW_TO_INSTALL.txt).
@@ -27,7 +29,7 @@ Plug-ins for practising mix "cleaning" with judged missions: a known problem is 
 - **Windows 版は実機で動作未検証です**（自動ビルド、コード署名なし。「PC が保護されました」→「詳細情報」→「実行」）。不具合は Issues へ。
   **The Windows build is untested on real hardware** (automated build, not code-signed). Please report problems via Issues.
 
-Mix Study Note シリーズは、番号順に立ち上げていくと卓の信号の流れどおりに MIX が進むように並べています（010 Gain & Meter → 020 Cleanup → 025 Dynamic Cleanup → … → 065 Pan & Width → …）。
+Mix Study Note シリーズは、番号順に立ち上げていくと卓の信号の流れどおりに MIX が進むように並べています（010 Gain & Meter → 020 Cleanup → 025 Dynamic Cleanup → … → 060 Balance → 065 Pan & Width → …）。
 The Mix Study Note numbers follow the console signal flow, so opening them in order walks you through a mix.
 
 - 学習ノート / Study notes: https://kazufumi01.github.io/

@@ -5,7 +5,7 @@ using namespace ui;
 using namespace cltext;
 
 #ifndef JucePlugin_VersionString
- #define JucePlugin_VersionString "0.2.9"
+ #define JucePlugin_VersionString "0.2.10"
 #endif
 
 namespace
@@ -1102,6 +1102,19 @@ CleanupView::CleanupView (CleanupProcessor& p)
         addAndMakeVisible (b);
     }
 
+    for (auto* b : { &modeMyBtn, &modeLessonBtn }) { b->setWantsKeyboardFocus (false); b->setClickingTogglesState (false); addAndMakeVisible (b); }
+    modeMyBtn.onClick = [this] { proc.setMode (jpk::lab::Mode::MyMix); refreshTexts(); };
+    modeLessonBtn.onClick = [this] { proc.setMode (jpk::lab::Mode::Lessons); refreshTexts(); };
+    compareBtn.setWantsKeyboardFocus (false);
+    compareBtn.onStateChange = [this] { proc.compareHeld = compareBtn.isDown(); };
+    addAndMakeVisible (compareBtn);
+    roleBox.setWantsKeyboardFocus (false);
+    roleBox.onChange = [this] { proc.setRole (roleBox.getSelectedId() - 1); guide = proc.guideItems(); };
+    addAndMakeVisible (roleBox);
+    resoUseBtn.setWantsKeyboardFocus (false);
+    resoUseBtn.onClick = [this] { proc.setUseSuppressor (resoUseBtn.getToggleState()); };
+    addChildComponent (resoUseBtn);
+
     auto setupKnob = [this] (juce::Slider& s, juce::Colour accentCol, bool bipolar = false, int tbW = 74)
     {
         s.setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag);
@@ -1363,6 +1376,21 @@ void CleanupView::rebindBandControls()
 
 void CleanupView::refreshTexts()
 {
+    modeMyBtn.setButtonText (u8 (jpk::lab::modeName (jpk::lab::Mode::MyMix, ja())));
+    modeLessonBtn.setButtonText (u8 (jpk::lab::modeName (jpk::lab::Mode::Lessons, ja())));
+    modeMyBtn.setToggleState (proc.isMyMix(), juce::dontSendNotification);
+    modeLessonBtn.setToggleState (! proc.isMyMix(), juce::dontSendNotification);
+    modeMyBtn.setTooltip (tr ("自分の曲：DAW の入力にそのままかかります。判定・点数はありません", "My Mix: runs on the DAW input as a real processor. No judging, no score"));
+    modeLessonBtn.setTooltip (tr ("練習：ミッションと判定。自分の曲の設定は退避され、戻ると復元されます", "Lessons: missions and judging. Your settings are kept and restored when you return"));
+    compareBtn.setButtonText (tr ("押して処理前を聴く", "Hold: hear input"));
+    compareBtn.setTooltip (tr ("押している間だけ処理前の音を出します（音量は処理後にそろえます）", "While held you hear the input (level matched to the processed sound)"));
+    resoUseBtn.setButtonText (tr ("サプレッサーを使う（レイテンシー 2048 サンプル）", "Use suppressor (latency 2048 samples)"));
+    resoUseBtn.setToggleState (proc.useSuppressor(), juce::dontSendNotification);
+    roleBox.clear (juce::dontSendNotification);
+    for (int i = 0; i < jpk::lab::kNumRoles; ++i) roleBox.addItem (u8 (jpk::lab::roleName (i, ja())), i + 1);
+    roleBox.setSelectedId (proc.getRole() + 1, juce::dontSendNotification);
+    roleBox.setTooltip (tr ("このトラックの役割。ローカットの目安に使います", "Role of this track, used for the low-cut guide"));
+    guide = proc.guideItems();
     prevBtn.setButtonText (tr ("◀ 戻る", "◀ Prev"));
     retryBtn.setButtonText (tr ("やり直し", "Retry"));
     levelBox.clear (juce::dontSendNotification);
@@ -1379,7 +1407,7 @@ void CleanupView::refreshTexts()
     liveBtn.setButtonText (tr ("点数を常に表示", "Always show score"));
     liveBtn.setToggleState (proc.isLiveScore(), juce::dontSendNotification);
     judgeBtn.setButtonText (tr ("判定する", "Judge"));
-    judgeBtn.setVisible (! proc.isLiveScore());
+    judgeBtn.setVisible (! proc.isLiveScore() && ! proc.isMyMix());
     hpfOn.setButtonText ("IN");
     lpfOn.setButtonText ("IN");
     bandOn.setButtonText ("IN");
@@ -1433,6 +1461,12 @@ void CleanupView::updateOutputMeter()
 
 void CleanupView::timerCallback()
 {
+    {
+        const int md = proc.isMyMix() ? 0 : 1;
+        if (md != lastMode) { lastMode = md; hintLevel = 0; refreshTexts(); }
+        if (md == 0 && (++guideTick % 5) == 0) guide = proc.guideItems();
+        if (resoUseBtn.getToggleState() != proc.useSuppressor()) resoUseBtn.setToggleState (proc.useSuppressor(), juce::dontSendNotification);
+    }
     if (proc.getMissionIndex() != lastMission || proc.getChallenge().seed != lastSeed)
     {
         lastMission = proc.getMissionIndex();
@@ -1454,13 +1488,14 @@ void CleanupView::timerCallback()
     const int dv = (int) proc.apvts.getRawParameterValue (pid::demoVar)->load();
     if (demoBox.getSelectedItemIndex() != dv) demoBox.setSelectedItemIndex (dv, juce::dontSendNotification);
     const int src = (int) proc.apvts.getRawParameterValue (pid::source)->load();
-    demoBox.setVisible (src == 1);
-    sampleBox.setVisible (src == 2);
-    playBtn.setVisible (src != 0);
+    const bool mmNow = proc.isMyMix();
+    demoBox.setVisible (src == 1 && ! mmNow);
+    sampleBox.setVisible (src == 2 && ! mmNow);
+    playBtn.setVisible (src != 0 && ! mmNow);
     playBtn.setToggleState (proc.isPlaying(), juce::dontSendNotification);
     playBtn.setButtonText (proc.isPlaying() ? juce::String::fromUTF8 ("■") : juce::String::fromUTF8 ("▶"));
     playBtn.setTooltip (tr ("素材の再生／停止", "Play / stop the material"));
-    calibBtn.setVisible (src == 0);
+    calibBtn.setVisible (src == 0 && ! mmNow);
     {
         const float trim = proc.apvts.getRawParameterValue (pid::inTrim)->load();
         calibBtn.setButtonText (proc.isCalibrating() ? tr ("測定中…（再生して）", "Measuring… (play)")
@@ -1523,18 +1558,28 @@ void CleanupView::timerCallback()
 //==============================================================================
 void CleanupView::resized()
 {
+    const bool mm = proc.isMyMix();
+    for (auto* c : std::initializer_list<juce::Component*> { &prevBtn, &nextBtn, &retryBtn, &levelBox, &missionBox, &hintBtn, &revealBtn, &liveBtn, &sourceBox, &matchBtn, &monBtns[0], &monBtns[1] })
+        c->setVisible (! mm);
+    judgeBtn.setVisible (! mm && ! proc.isLiveScore());
+    compareBtn.setVisible (mm); roleBox.setVisible (mm); resoUseBtn.setVisible (mm && cl::kDynamicEdition);
     auto r = getLocalBounds().reduced (10);
     headerArea = r.removeFromTop (46);
     {
         auto h = headerArea.reduced (10, 3);
         h.removeFromLeft (28 + 6 + kBrandW + 4); // fixed brand lockup (mark + title / byline + version)
+        modeMyBtn.setBounds (h.removeFromLeft (70).reduced (2, 4)); modeLessonBtn.setBounds (h.removeFromLeft (70).reduced (2, 4)); h.removeFromLeft (8);   // My Mix | Lessons
         prevBtn.setBounds (h.removeFromLeft (78).reduced (2, 4));
         langBtn.setBounds (h.removeFromRight (44).reduced (2, 4));
         zoom.setBounds (h.removeFromRight (64).reduced (2, 4));
         h.removeFromRight (8);
-        nextBtn.setBounds (h.removeFromRight (80).reduced (2, 4));
-        retryBtn.setBounds (h.removeFromRight (84).reduced (2, 4));
-        levelBox.setBounds (h.removeFromRight (96).reduced (2, 4));
+        if (mm) compareBtn.setBounds (h.removeFromRight (170).reduced (2, 4));
+        else
+        {
+            nextBtn.setBounds (h.removeFromRight (80).reduced (2, 4));
+            retryBtn.setBounds (h.removeFromRight (84).reduced (2, 4));
+            levelBox.setBounds (h.removeFromRight (96).reduced (2, 4));
+        }
         missionBox.setBounds (h.reduced (2, 4));
     }
 
@@ -1543,6 +1588,7 @@ void CleanupView::resized()
     // Left Column (340 px): Mission Brief (full height, like Pan & Width Lab's mission card)
     cardArea = r.removeFromLeft (340);
     hintBtn.setBounds (cardArea.getX() + 14, cardArea.getBottom() - 38, cardArea.getWidth() - 28, 28);
+    roleBox.setBounds (cardArea.getX() + 14, cardArea.getY() + 12 + 16 + 26 + 70 + 16, cardArea.getWidth() - 28, 28);
 
     r.removeFromLeft (10);
 
@@ -1551,9 +1597,10 @@ void CleanupView::resized()
     {
         auto mb = monitorBarArea.reduced (10, 5);
         mb.removeFromLeft (52); // "SOURCE" silkscreen label
+        if (mm) resoUseBtn.setBounds (mb.removeFromLeft (330).reduced (1));
         sourceBox.setBounds (mb.removeFromLeft (84).reduced (1));
         mb.removeFromLeft (4);
-        const int src = (int) proc.apvts.getRawParameterValue (pid::source)->load();
+        const int src = mm ? 0 : (int) proc.apvts.getRawParameterValue (pid::source)->load();
         if (src != 0)
         {
             playBtn.setBounds (mb.removeFromLeft (30).reduced (1));
@@ -1571,9 +1618,18 @@ void CleanupView::resized()
         const int monTotalW = 340;
         auto monGroup = mb.removeFromRight (std::min (monTotalW, mb.getWidth()));
         const int mw = monGroup.getWidth() / 4;
-        for (int i = 0; i < 3; ++i)
-            monBtns[(size_t) i].setBounds (monGroup.removeFromLeft (mw).reduced (2, 1));
-        monBtns[3].setBounds (monGroup.reduced (2, 1));
+        if (mm)
+        {
+            auto g2 = monGroup.removeFromRight (std::min (190, monGroup.getWidth()));
+            monBtns[2].setBounds (g2.removeFromLeft (g2.getWidth() / 2).reduced (2, 1));
+            monBtns[3].setBounds (g2.reduced (2, 1));
+        }
+        else
+        {
+            for (int i = 0; i < 3; ++i)
+                monBtns[(size_t) i].setBounds (monGroup.removeFromLeft (mw).reduced (2, 1));
+            monBtns[3].setBounds (monGroup.reduced (2, 1));
+        }
     }
 
     r.removeFromTop (8);
@@ -1873,9 +1929,9 @@ void CleanupView::paint (juce::Graphics& g)
     g.drawText (juce::String ("by Johan Plus Kei   /   v") + JucePlugin_VersionString, brand, juce::Justification::centredLeft);
 
     paintMonitorBar (g, monitorBarArea);
-    paintMissionCard (g, cardArea);
+    if (proc.isMyMix()) paintMyMixCard (g, cardArea); else paintMissionCard (g, cardArea);
     paintToolHeaders (g);
-    paintResultPanel (g, resultArea);
+    if (proc.isMyMix()) paintGuide (g, resultArea); else paintResultPanel (g, resultArea);
 }
 
 void CleanupView::paintMonitorBar (juce::Graphics& g, juce::Rectangle<int> area)
@@ -1884,7 +1940,7 @@ void CleanupView::paintMonitorBar (juce::Graphics& g, juce::Rectangle<int> area)
     auto mb = area.reduced (10, 4);
     g.setColour (kMuted);
     g.setFont (uiFont (9.5f, true));
-    g.drawText ("SOURCE", mb.removeFromLeft (56), juce::Justification::centredLeft);
+    g.drawText (proc.isMyMix() ? "INPUT" : "SOURCE", mb.removeFromLeft (56), juce::Justification::centredLeft);
 
     // Subtle divider & MONITOR label before the 4 illuminated switches
     const int monLeft = monBtns[0].getX() - 66;
@@ -1894,6 +1950,70 @@ void CleanupView::paintMonitorBar (juce::Graphics& g, juce::Rectangle<int> area)
         g.drawVerticalLine (monLeft - 12, (float) area.getY() + 7.0f, (float) area.getBottom() - 7.0f);
         g.setColour (kMuted);
         g.drawText ("MONITOR", monLeft, area.getY(), 64, area.getHeight(), juce::Justification::centredLeft);
+    }
+}
+
+void CleanupView::paintMyMixCard (juce::Graphics& g, juce::Rectangle<int> area)
+{
+    drawPanelSurface (g, area.toFloat(), kPanel, kAccent);
+    const bool j = ja();
+    auto r = area.reduced (14, 12);
+    drawEyebrow (g, r.removeFromTop (16), "MY MIX");
+    auto titleRow = r.removeFromTop (26);
+    drawPill (g, titleRow.removeFromLeft (56).reduced (0, 2).toFloat(), cl::kDynamicEdition ? "MSN025" : "MSN020", kAccent, uiFont (10.5f, true));
+    g.setColour (kText); g.setFont (uiFont (14.0f, true));
+    g.drawText (tr ("自分の曲のクリーンアップ", "Cleanup of your track"),
+                titleRow.withTrimmedLeft (6), juce::Justification::centredLeft);
+    g.setColour (kText.withAlpha (0.88f)); g.setFont (uiFont (10.5f));
+    g.drawFittedText (tr ("DAW の入力にそのままかかります。点数や判定はありません。スペクトラムを見ながら削り、ランプで削りすぎを確認します。",
+                          "Runs on the DAW input as a real processor. No score, no judging. Cut while watching the spectrum, and check the lamps for over-cutting."),
+                      r.removeFromTop (70), juce::Justification::topLeft, 5);
+    drawEyebrow (g, r.removeFromTop (16), "TRACK ROLE");
+    r.removeFromTop (28 + 8);   // roleBox
+    drawEyebrow (g, r.removeFromTop (16), "CHECKPOINTS");
+    for (const auto& it : guide)
+    {
+        auto row = r.removeFromTop (30);
+        auto dot = row.removeFromLeft (22).withSizeKeepingCentre (12, 12).toFloat();
+        g.setColour (jpk::lab::lampColour (it.lamp)); g.fillEllipse (dot);
+        g.setColour (kText); g.setFont (uiFont (10.5f));
+        auto vr = row.removeFromRight (120);
+        g.drawText (it.name.get (j), row, juce::Justification::centredLeft);
+        g.setColour (kMuted); g.drawText (it.value.isEmpty() ? u8 ("—") : it.value, vr, juce::Justification::centredRight);
+    }
+    g.setColour (kMuted); g.setFont (uiFont (9.5f));
+    g.drawFittedText (tr ("入力は DAW のトラックに固定です。上の［押して処理前を聴く］で処理前と比べられます（音量は処理後にそろえます）。Delta は削った音だけを聴けます。",
+                          "The input is the DAW track. Hold \"Hold: hear input\" to compare with the unprocessed sound (level matched). Delta lets you hear only what you removed."),
+                      juce::Rectangle<int> (area.getX() + 14, area.getBottom() - 100, area.getWidth() - 28, 90), juce::Justification::topLeft, 6);
+}
+
+void CleanupView::paintGuide (juce::Graphics& g, juce::Rectangle<int> area)
+{
+    drawPanelSurface (g, area.toFloat(), kPanel, kGold);
+    auto r = area.reduced (14, 10);
+    g.setColour (kGold); g.setFont (uiFont (12.0f, true));
+    g.drawText (tr ("ガイド", "GUIDE"), r.removeFromTop (24), juce::Justification::centredLeft);
+    g.setColour (kMuted); g.setFont (uiFont (9.5f));
+    g.drawFittedText (tr ("目安です。点数ではありません。", "A rule of thumb, not a score."), r.removeFromTop (18), juce::Justification::topLeft, 1);
+    r.removeFromTop (6);
+    bool any = false;
+    const bool haveSignal = proc.getAnalyzer().gatedTime() >= 2.0;
+    for (const auto& it : guide)
+    {
+        if (it.lamp != jpk::lab::Lamp::Yellow && it.lamp != jpk::lab::Lamp::Red) continue;
+        any = true;
+        auto row = r.removeFromTop (58);
+        auto dot = row.removeFromLeft (22).removeFromTop (22).withSizeKeepingCentre (12, 12).toFloat();
+        g.setColour (jpk::lab::lampColour (it.lamp)); g.fillEllipse (dot);
+        g.setColour (kText); g.setFont (uiFont (10.5f, true));
+        g.drawText (it.name.get (ja()) + "  " + it.value, row.removeFromTop (20), juce::Justification::centredLeft);
+        g.setColour (kText.withAlpha (0.88f)); g.setFont (uiFont (10.0f));
+        g.drawFittedText (it.reason.get (ja()), row, juce::Justification::topLeft, 2);
+    }
+    if (! any)
+    {
+        g.setColour (haveSignal ? kPass : kMuted); g.setFont (uiFont (11.0f));
+        g.drawFittedText (haveSignal ? tr ("気になる点はありません。", "Nothing stands out.") : tr ("再生すると表示されます（約3秒で安定）。", "Play to see the guide (settles in ~3 s)."), r, juce::Justification::topLeft, 3);
     }
 }
 

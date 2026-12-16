@@ -42,6 +42,7 @@ int main (int argc, char** argv)
     proc.prepareToPlay (48000.0, 512);
     auto set = [&] (const juce::String& id, float v) { auto* p = proc.apvts.getParameter (id); p->setValueNotifyingHost (p->convertTo0to1 (v)); };
     set (pid::source, 1.0f);
+    proc.setMode (jpk::lab::Mode::Lessons);   // the lesson checks below run in Lessons
 
 #if CL_DYNAMIC
     // Dynamic edition
@@ -152,5 +153,86 @@ int main (int argc, char** argv)
     proc.setMission (idx ("9-2"));
     runAudio (proc, 3.0); shot (proc, dir, "m42_free");
 #endif
+
+    // ---------------- My Mix ----------------
+    {
+        int fails = 0;
+        auto check = [&] (bool ok, const char* what) { std::printf ("  my mix: %-58s %s\n", what, ok ? "OK" : "NG"); if (! ok) ++fails; };
+        auto mk = [] (CleanupProcessor& p) { p.setPlayConfigDetails (2, 2, 48000.0, 512); p.prepareToPlay (48000.0, 512); };
+        // noise at about -20 dBFS RMS, fed block by block; returns the last block in/out
+        juce::Random rnd (11);
+        auto feed = [&] (CleanupProcessor& p, double seconds, juce::AudioBuffer<float>& lastIn, juce::AudioBuffer<float>& lastOut)
+        {
+            juce::MidiBuffer midi; juce::AudioBuffer<float> b (2, 512); lastIn.setSize (2, 512); lastOut.setSize (2, 512);
+            for (int k = 0; k < (int) (seconds * 48000 / 512); ++k)
+            {
+                for (int c = 0; c < 2; ++c) for (int i = 0; i < 512; ++i) b.setSample (c, i, 0.1f * (rnd.nextFloat() * 2.0f - 1.0f));
+                lastIn.makeCopyOf (b);
+                p.processBlock (b, midi);
+                lastOut.makeCopyOf (b);
+                if (k % 4 == 0) p.pollAnalysis();
+            }
+            p.pollAnalysis();
+        };
+        auto same = [] (const juce::AudioBuffer<float>& x, const juce::AudioBuffer<float>& y)
+        { for (int c = 0; c < 2; ++c) for (int i = 0; i < 512; ++i) if (x.getSample (c, i) != y.getSample (c, i)) return false; return true; };
+        auto rmsDb = [] (const juce::AudioBuffer<float>& x) { double e = 0; for (int c = 0; c < 2; ++c) for (int i = 0; i < 512; ++i) e += x.getSample (c, i) * x.getSample (c, i); return 10.0 * std::log10 (e / 1024.0 + 1.0e-20); };
+        auto setp = [] (CleanupProcessor& p, const juce::String& id, float v) { auto* q = p.apvts.getParameter (id); q->setValueNotifyingHost (q->convertTo0to1 (v)); };
+
+        CleanupProcessor p2; mk (p2);
+        juce::AudioBuffer<float> in, out;
+        check (p2.isMyMix(), "new instance starts in My Mix (DAW)");
+        feed (p2, 1.0, in, out);
+        check (same (in, out), "nothing switched on = bit-exact passthrough");
+        check (p2.getLatencySamples() == 0, "latency 0 in My Mix");
+        setp (p2, pid::hpfOn, 1.0f); setp (p2, pid::hpfFreq, 400.0f);
+        feed (p2, 1.0, in, out);
+        check (! same (in, out), "low cut acts on the input");
+        p2.compareHeld = true; feed (p2, 1.0, in, out);
+        check (same (in, out) || std::abs (rmsDb (in) - rmsDb (out)) < 1.5, "hold-to-compare plays the input, level matched");
+        p2.compareHeld = false; feed (p2, 1.0, in, out);
+        check (! same (in, out), "released: processed again");
+        // Lessons borrows the tools, then My Mix gives them back
+        p2.setMode (jpk::lab::Mode::Lessons);
+        check (! p2.isMyMix() && p2.apvts.getRawParameterValue (pid::hpfFreq)->load() < 100.0f, "Lessons resets the tool values");
+        p2.setMode (jpk::lab::Mode::MyMix);
+        check (std::abs (p2.apvts.getRawParameterValue (pid::hpfFreq)->load() - 400.0f) < 1.0f && p2.apvts.getRawParameterValue (pid::hpfOn)->load() > 0.5f, "back to My Mix restores your values");
+        // a session saved in Lessons reopens in My Mix with your values
+        p2.setMode (jpk::lab::Mode::Lessons);
+        juce::MemoryBlock mb; p2.getStateInformation (mb);
+        CleanupProcessor p3; mk (p3); p3.setStateInformation (mb.getData(), (int) mb.getSize());
+        check (p3.isMyMix() && std::abs (p3.apvts.getRawParameterValue (pid::hpfFreq)->load() - 400.0f) < 1.0f, "saved in Lessons -> reopens in My Mix with your values");
+        // guide lamps
+        CleanupProcessor p4; mk (p4);
+        p4.setRole ((int) jpk::lab::Role::Vocal);
+        setp (p4, pid::hpfOn, 1.0f); setp (p4, pid::hpfFreq, 600.0f);
+        setp (p4, bandId (2, "On"), 1.0f); setp (p4, bandId (2, "Freq"), 1000.0f); setp (p4, bandId (2, "Gain"), -12.0f); setp (p4, bandId (2, "Q"), 0.7f);
+        feed (p4, 6.0, in, out);
+        auto g = p4.guideItems();
+        auto find = [&] (const char* nm) -> const jpk::lab::GuideItem* { for (auto& it : g) if (juce::String::fromUTF8 (it.name.ja) == nm) return &it; return nullptr; };
+        const auto* lc = find ("ローカット"); const auto* oc = find ("削りすぎ");
+        check (lc != nullptr && lc->lamp == jpk::lab::Lamp::Yellow, "vocal low cut at 600 Hz -> yellow");
+        check (oc != nullptr && (oc->lamp == jpk::lab::Lamp::Yellow || oc->lamp == jpk::lab::Lamp::Red), "-12 dB bell on a flat spectrum -> over-cut lamp");
+        { CleanupProcessor p5; mk (p5); setp (p5, pid::hpfOn, 1.0f); setp (p5, pid::hpfFreq, 600.0f); bool none = true; for (auto& it : p5.guideItems()) if (juce::String::fromUTF8 (it.name.ja) == "ローカット") none = false;
+          check (none, "no role -> no low-cut lamp"); }
+       #if CL_DYNAMIC
+        check (p2.getLatencySamples() == jpk::ResonanceSuppressor::latencySamples(), "Dynamic: Lessons always has the suppressor latency");
+        p2.setMode (jpk::lab::Mode::MyMix);
+        check (p2.getLatencySamples() == 0, "Dynamic: back in My Mix, suppressor off = latency 0");
+        p2.setUseSuppressor (true);
+        check (p2.getLatencySamples() == jpk::ResonanceSuppressor::latencySamples(), "Dynamic: suppressor on = latency of the suppressor");
+        p2.setUseSuppressor (false);
+        check (p2.getLatencySamples() == 0, "Dynamic: off again = latency 0");
+       #endif
+        // screenshot in My Mix
+        {
+            CleanupProcessor p6; mk (p6); p6.setRole ((int) jpk::lab::Role::Vocal);
+            setp (p6, pid::hpfOn, 1.0f); setp (p6, pid::hpfFreq, 90.0f);
+            setp (p6, bandId (2, "On"), 1.0f); setp (p6, bandId (2, "Freq"), 1000.0f); setp (p6, bandId (2, "Gain"), -8.0f);
+            feed (p6, 6.0, in, out);
+            shot (p6, dir, "mymix", false);
+        }
+        std::printf ("my mix checks: fails=%d\n", fails);
+    }
     return 0;
 }

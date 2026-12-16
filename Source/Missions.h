@@ -173,6 +173,14 @@ inline const std::vector<Mission>& missions()
     return m;
 }
 
+/** My Mix: all tools of the edition, no problem, no judging. */
+inline const Mission& myMixMission()
+{
+    static const Mission m { "MY", "自分の曲", "My Mix", "", "", "", "", kToolHpf | kToolLpf, 6, Goal::MatchClean, 0.0f, 0.0f, 0.0f, DirtKind::Free0, MethodQ::None,
+                             kDynamicEdition ? 2 : 0, -1, kDynamicEdition, kDynamicEdition };
+    return m;
+}
+
 inline bool isMulti (MethodQ q) { return q == MethodQ::MultiAnswer || q == MethodQ::MultiAnswerDyn || q == MethodQ::MultiAnswerReso; }
 
 inline const Mission& missionAt (int i) { const auto& m = missions(); return m[(size_t) juce::jlimit (0, (int) m.size() - 1, i)]; }
@@ -447,6 +455,12 @@ inline juce::String hintValues (const Mission& m, const DirtSpec& s, bool ja)
         default: break;
     }
     return r;
+}
+
+inline ToolSet myMixTools()
+{
+    ToolSet t; t.hpf = t.lpf = true; t.nBands = 6; t.nDyn = kDynamicEdition ? 2 : 0; t.gate = t.reso = kDynamicEdition;
+    return t;
 }
 
 /** Explanation shown after passing (why this works). */

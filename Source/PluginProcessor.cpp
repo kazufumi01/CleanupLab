@@ -23,9 +23,10 @@ CleanupProcessor::CleanupProcessor()
                           .withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
       apvts (*this, nullptr, "PARAMS", createLayout())
 {
-    if (cl::kDynamicEdition) setLatencySamples (jpk::ResonanceSuppressor::latencySamples());
+    modeA = (int) jpk::lab::ModePrefs::startMode (wrapperType == wrapperType_Standalone);
+    updateLatency();
     applyMission (0, (uint32_t) juce::Random::getSystemRandom().nextInt(), -1);
-    prepareTools();
+    if (isMyMix()) resetMyMixTools(); else prepareTools();
     startTimerHz (30);
 }
 
@@ -129,7 +130,7 @@ void CleanupProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     resoMeasure.prepare (sr);
     resoMeasure.setBand (800.0f, 8000.0f);
     for (auto& d : refDelay) d.prepare (cl::kDynamicEdition ? jpk::ResonanceSuppressor::latencySamples() : 0);
-    if (cl::kDynamicEdition) setLatencySamples (jpk::ResonanceSuppressor::latencySamples());
+    updateLatency();
     if (uiState.hasProperty ("sampleFile")) loadSampleLater = true;
     activity.assign ((size_t) samplesPerBlock, 0.0f);
     for (auto* b : { &cleanBuf, &dirtyBuf, &noiseBuf, &noiseOutBuf, &cleanOutBuf })
@@ -189,13 +190,16 @@ void CleanupProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
         if (lock.isLocked()) { dirt.apply (pendingDirt); dirtPending = false; analyzerResetPending = true; }
     }
 
-    // 1) Source → clean x
-    const int src = (int) apvts.getRawParameterValue (pid::source)->load();
+    const bool mm = isMyMix();
+    const bool resoActive = cl::kDynamicEdition && (! mm || resoOnA.load());
+
+    // 1) Source → clean x   (My Mix: always the DAW input)
+    const int src = mm ? 0 : (int) apvts.getRawParameterValue (pid::source)->load();
     const bool useDemo = src == 1;
     const bool play = playing.load();
     if (restartSource.exchange (false)) { demo.resetPosition(); samples.restart(); }
     if (src == 2) { if (play) samples.render (buffer, nCh, n); else buffer.clear(); if (lastDemoVar != -2) { lastDemoVar = -2; analyzerResetPending = true; } }
-    if (src == 0)
+    if (src == 0 && ! mm)
     {
         // input level: optional calibration (≈3 s of gated RMS, before the trim), then the trim
         if (calibRequested.exchange (false)) { calibRunning = true; calibSum = 0.0; calibBlocks = 0; calibSamples = 0; calibBlockPos = 0; calibBlockE = 0.0; }
@@ -247,13 +251,15 @@ void CleanupProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
 
     // 2) Dirt → d (noise/hum part also kept separately)
     noiseBuf.clear();
-    dirt.process (buffer, &noiseBuf, activity.data());
+    if (mm) std::fill (activity.begin(), activity.begin() + n, 0.0f);   // My Mix: no hidden problem
+    else    dirt.process (buffer, &noiseBuf, activity.data());
     for (int c = 0; c < nCh; ++c) dirtyBuf.copyFrom (c, 0, buffer, c, 0, n);
 
     // 3) User chain → y, plus the same chain on the noise alone and on the clean programme alone (measurement)
     const auto params = readChainParams();
     chain.process (buffer, params);
     for (int c = 0; c < nCh; ++c) { noiseOutBuf.copyFrom (c, 0, noiseBuf, c, 0, n); cleanOutBuf.copyFrom (c, 0, cleanBuf, c, 0, n); }
+    if (! mm)
     {
         juce::AudioBuffer<float> nv (noiseOutBuf.getArrayOfWritePointers(), nCh, n), cv (cleanOutBuf.getArrayOfWritePointers(), nCh, n);
         chainNoise.process (nv, params);
@@ -261,17 +267,29 @@ void CleanupProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
     }
 
     // 3b) Dynamic edition: resonance suppressor (constant latency N, also when off) and the reference signals delayed to match
-    if (cl::kDynamicEdition)
+    if (resoActive)
     {
         reso.process (buffer, nCh, n, params.reso);
         juce::AudioBuffer<float>* refs[5] { &cleanBuf, &dirtyBuf, &noiseBuf, &noiseOutBuf, &cleanOutBuf };
-        for (int s = 0; s < 5; ++s)
+        for (int s = 0; s < (mm ? 4 : 5); ++s)
             for (int c = 0; c < 2; ++c)
             {
                 if (c >= nCh) { refs[s]->clear (c, 0, n); continue; }
                 refDelay[(size_t) (s * 2 + c)].process (refs[s]->getWritePointer (c), n);
             }
         refDelay[10].process (activity.data(), n);
+    }
+    if (mm)
+    {
+        // nothing switched on (and no latency): the output is the input, bit for bit
+        const auto& pp = params;
+        bool neutral = ! resoActive && ! pp.hpfOn && ! pp.lpfOn && ! pp.gate.on && ! pp.reso.on
+                       && apvts.getRawParameterValue (pid::outGain)->load() == 0.0f;
+        for (int b = 0; b < cl::kNumBands; ++b) neutral = neutral && ! pp.bOn[(size_t) b];
+        for (int k = 0; k < cl::kNumDyn; ++k) neutral = neutral && ! pp.dyn[(size_t) k].on;
+        if (neutral) for (int c = 0; c < nCh; ++c) buffer.copyFrom (c, 0, cleanBuf, c, 0, n);
+        for (int c = 0; c < nCh; ++c) cleanOutBuf.copyFrom (c, 0, buffer, c, 0, n);   // programme through the chain = the output
+        noiseOutBuf.clear();
     }
 
     // 4) Analysis (pre output gain)
@@ -296,9 +314,20 @@ void CleanupProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
     }
 
     // 5) Monitor (level-matched A/B: Processed is brought to the loudness of Dirty)
-    levelMatch.measure (dirtyBuf, buffer, nCh, n);
-    const int mon = (int) apvts.getRawParameterValue (pid::monitor)->load();
-    levelMatch.apply (buffer, nCh, n, mon == 2 && apvts.getRawParameterValue (pid::matchLvl)->load() > 0.5f);
+    int mon = (int) apvts.getRawParameterValue (pid::monitor)->load();
+    if (mm)
+    {
+        // My Mix: the output is never level-matched; "hold to hear the input" brings the input to the processed loudness
+        mon = mon == 3 ? 3 : 2;
+        levelMatch.measure (buffer, dirtyBuf, nCh, n);
+        levelMatch.apply (dirtyBuf, nCh, n, compareHeld.load());
+        if (compareHeld.load()) mon = 1;
+    }
+    else
+    {
+        levelMatch.measure (dirtyBuf, buffer, nCh, n);
+        levelMatch.apply (buffer, nCh, n, mon == 2 && apvts.getRawParameterValue (pid::matchLvl)->load() > 0.5f);
+    }
     if (mon == 0)      for (int c = 0; c < nCh; ++c) buffer.copyFrom (c, 0, cleanBuf, c, 0, n);
     else if (mon == 1) for (int c = 0; c < nCh; ++c) buffer.copyFrom (c, 0, dirtyBuf, c, 0, n);
     else if (mon == 3)
@@ -310,7 +339,7 @@ void CleanupProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
         }
 
     outSmooth.setTargetValue (juce::Decibels::decibelsToGain (apvts.getRawParameterValue (pid::outGain)->load()));
-    if (mon >= 2) outSmooth.applyGain (buffer, n); // Clean/Dirty are references: no output gain
+    if (mm || mon >= 2) outSmooth.applyGain (buffer, n); // Clean/Dirty are references: no output gain
     else outSmooth.skip (n);
 }
 
@@ -413,7 +442,7 @@ void CleanupProcessor::pollAnalysis()
     resoRecent = std::max (reso.maxGr(), resoRecent * 0.97f);
     MissionResult r;
     r.match = analyzer.computeScore (challenge);
-    r.noise = analyzer.computeNoise();
+    r.noise = isMyMix() ? analyzer.computeProgramme() : analyzer.computeNoise();
     r.analysedSeconds = (float) analyzer.gatedTime();
     r.dyn = dynMeasure.read();
     r.gate = gateMeasure.read();
@@ -462,7 +491,7 @@ void CleanupProcessor::pollAnalysis()
     if (m.method == cl::MethodQ::Restraint)   // the decision is part of the answer
         r.pass = r.pass && methodChoice == correctMethod();
     if (r.valid && ! r.pass) r.score = std::min (r.score, 89.0f);   // never show a full score next to "not yet"
-    if (r.pass && isLiveScore() && ! isPassed (missionIdx)) markPassed (missionIdx);   // Judge mode: marked when judged (editor)
+    if (r.pass && ! isMyMix() && isLiveScore() && ! isPassed (missionIdx)) markPassed (missionIdx);   // Judge mode: marked when judged (editor)
     result = r;
 }
 
@@ -478,7 +507,8 @@ void CleanupProcessor::publishTools()
     const auto t = getTools();
     allowHpf = t.hpf; allowLpf = t.lpf; allowBands = t.nBands; allowDyn = t.nDyn; lockDynType = t.lockedDynType; allowGate = t.gate; allowReso = t.reso;
     const auto& it = challenge.items[0];
-    demoStem = (it.type == cl::DirtType::Bleed) ? it.category : -1;
+    demoStem = (! isMyMix() && it.type == cl::DirtType::Bleed) ? it.category : -1;
+    allowReso = t.reso && (! isMyMix() || resoOnA.load());
     lockSlope = t.lockedSlope; lockQ = t.lockedQ;
 }
 
@@ -602,6 +632,7 @@ void CleanupProcessor::getStateInformation (juce::MemoryBlock& dest)
     auto state = apvts.copyState();
     juce::ValueTree root ("CleanupLab");
     root.appendChild (state, nullptr);
+    uiState.setProperty ("mode", modeA.load(), nullptr);
     root.appendChild (uiState.createCopy(), nullptr);
     juce::ValueTree ch ("Challenge");
     ch.setProperty ("mission", missionIdx, nullptr);
@@ -625,6 +656,150 @@ void CleanupProcessor::setStateInformation (const void* data, int size)
     auto ch = root.getChildWithName ("Challenge");
     if (ch.isValid() && ch.hasProperty ("mission"))   // problems are deterministic from (mission, seed)
         applyMission ((int) ch.getProperty ("mission", 0), (uint32_t) (juce::int64) ch.getProperty ("seed", 0), (int) ch.getProperty ("choice", -1));
+
+    // My Mix is the start mode in a DAW (also for a reopened session); Standalone starts in Lessons
+    const auto savedMode = (jpk::lab::Mode) (int) uiState.getProperty ("mode", 0);
+    const auto start = jpk::lab::ModePrefs::startMode (wrapperType == wrapperType_Standalone);
+    resoOnA = (bool) uiState.getProperty ("useReso", false);
+    modeA = (int) start;
+    if (start == jpk::lab::Mode::MyMix)
+    {
+        if (savedMode == jpk::lab::Mode::Lessons && ! jpk::lab::MyMixSnapshot::restore (apvts, uiState)) resetMyMixTools();
+        setParam (pid::monitor, 2.0f);
+    }
+    else if (savedMode == jpk::lab::Mode::MyMix)
+    {
+        jpk::lab::MyMixSnapshot::save (apvts, uiState, myMixIds());   // your mix is kept while the lessons borrow the tools
+        prepareTools();
+    }
+    uiState.setProperty ("mode", (int) start, nullptr);
+    publishTools();
+    updateLatency();
+}
+
+juce::StringArray CleanupProcessor::myMixIds()
+{
+    juce::StringArray a { pid::hpfOn, pid::hpfFreq, pid::hpfSlope, pid::lpfOn, pid::lpfFreq, pid::lpfSlope, pid::outGain,
+                          "gOn", "gThr", "gRange", "gRatio", "gAtk", "gHold", "gRel",
+                          "rOn", "rDepth", "rThr", "rRange", "rLo", "rHi", "rAtk", "rRel" };
+    for (int b = 0; b < cl::kNumBands; ++b) for (auto* w : { "On", "Freq", "Gain", "Q" }) a.add (bandId (b, w));
+    for (int k = 0; k < cl::kNumDyn; ++k) for (auto* w : { "On", "Type", "Freq", "Q", "Thr", "Ratio", "Range", "Atk", "Rel" }) a.add (dynId (k, w));
+    return a;
+}
+
+void CleanupProcessor::updateLatency()
+{
+    if (cl::kDynamicEdition) setLatencySamples ((isMyMix() && ! resoOnA.load()) ? 0 : jpk::ResonanceSuppressor::latencySamples());
+}
+
+void CleanupProcessor::setUseSuppressor (bool b)
+{
+    resoOnA = b;
+    uiState.setProperty ("useReso", b, nullptr);
+    publishTools(); updateLatency();
+    analyzerResetPending = true;
+}
+
+/** My Mix start: every tool off, values neutral. */
+void CleanupProcessor::resetMyMixTools()
+{
+    prepareTools();
+    for (auto id : { pid::hpfOn, pid::lpfOn, "gOn", "rOn" }) setParam (id, 0.0f);
+    for (int b = 0; b < cl::kNumBands; ++b) setParam (bandId (b, "On"), 0.0f);
+    for (int k = 0; k < cl::kNumDyn; ++k) setParam (dynId (k, "On"), 0.0f);
+    setParam (pid::outGain, 0.0f);
+}
+
+void CleanupProcessor::setMode (jpk::lab::Mode m)
+{
+    if (m == getMode()) return;
+    if (m == jpk::lab::Mode::Lessons)
+    {
+        jpk::lab::MyMixSnapshot::save (apvts, uiState, myMixIds());
+        modeA = (int) m;
+        compareHeld = false;
+        setParam (pid::monitor, 2.0f);
+        updateLatency();
+        setMission (missionIdx);
+    }
+    else
+    {
+        modeA = (int) m;
+        if (! jpk::lab::MyMixSnapshot::restore (apvts, uiState)) resetMyMixTools();
+        setParam (pid::monitor, 2.0f);
+        publishTools(); updateLatency();
+        analyzer.reset(); analyzerResetPending = true;
+    }
+    uiState.setProperty ("mode", (int) m, nullptr);
+}
+
+std::vector<jpk::lab::GuideItem> CleanupProcessor::guideItems() const
+{
+    using jpk::lab::GuideItem; using jpk::lab::Lamp; using T = jpk::lab::Text;
+    std::vector<GuideItem> g;
+    const auto cp = readChainParams();
+    const int role = getRole();
+    auto hz = [] (float f) { return f >= 1000.0f ? juce::String (f / 1000.0f, 1) + " kHz" : juce::String (juce::roundToInt (f)) + " Hz"; };
+    {   // low cut vs. the role's usual range
+        static const float lo[jpk::lab::kNumRoles] { 0, 25, 60, 200, 25, 80, 60, 20, 20 }, hi[jpk::lab::kNumRoles] { 0, 40, 100, 400, 40, 120, 120, 30, 30 };
+        if (role > 0)
+        {
+            GuideItem it { T { "ローカット", "Low cut" }, cp.hpfOn ? hz (cp.hpfFreq) : juce::String(), Lamp::Off, {} };
+            if (cp.hpfOn)
+            {
+                if (cp.hpfFreq > hi[role] * 1.25f)      { it.lamp = Lamp::Yellow; it.reason = T { "このパートの目安より高めです。低域の厚みが減るかも", "Higher than usual for this part: the low end may thin out" }; }
+                else if (cp.hpfFreq < lo[role] * 0.8f)  { it.lamp = Lamp::Yellow; it.reason = T { "目安より低く、ほとんど効いていません", "Lower than usual: it barely does anything" }; }
+                else it.lamp = Lamp::Green;
+            }
+            else { it.reason = T { "未使用", "Not used" }; }
+            g.push_back (it);
+        }
+    }
+    {   // programme change: cut too much / boosted
+        const auto n = analyzer.computeProgramme (cp.hpfOn ? cp.hpfFreq * 1.26 : 0.0, cp.lpfOn ? cp.lpfFreq / 1.26 : 1.0e9);   // your own HPF/LPF are meant to cut
+        const bool ok = n.valid;
+        GuideItem cut { T { "削りすぎ", "Over-cut" }, ok ? "-" + juce::String (n.damageDb, 1) + " dB @ " + hz (n.damageFreq) : juce::String(), Lamp::Off, {} };
+        if (ok)
+        {
+            if (n.damageDb >= 3.0f)      { cut.lamp = Lamp::Red;    cut.reason = T { "曲の主要な帯域を3 dB以上削っています", "A main band of the music is cut by 3 dB or more" }; }
+            else if (n.damageDb >= 1.5f) { cut.lamp = Lamp::Yellow; cut.reason = T { "曲の主要な帯域を1.5 dB以上削っています", "A main band of the music is cut by 1.5 dB or more" }; }
+            else cut.lamp = Lamp::Green;
+        }
+        g.push_back (cut);
+        GuideItem up { T { "持ち上げ", "Boost" }, ok ? "+" + juce::String (n.boostDb, 1) + " dB" : juce::String(), Lamp::Off, {} };
+        if (ok)
+        {
+            if (n.boostDb > 6.0f) { up.lamp = Lamp::Yellow; up.reason = T { "ある帯域を6 dB超持ち上げています。本当に必要か確認", "A band is boosted by over 6 dB: is it really needed?" }; }
+            else up.lamp = Lamp::Green;
+        }
+        g.push_back (up);
+    }
+    if (cl::kDynamicEdition)
+    {
+        float gr = 0.0f; for (int k = 0; k < cl::kNumDyn; ++k) gr = std::max (gr, grRecent[(size_t) k]);
+        GuideItem d { T { "ダイナミックEQ GR", "Dynamic EQ GR" }, cp.dyn[0].on || cp.dyn[1].on ? juce::String (gr, 1) + " dB" : juce::String(), Lamp::Off, {} };
+        if (cp.dyn[0].on || cp.dyn[1].on)
+        {
+            if (gr > 6.0f) { d.lamp = Lamp::Yellow; d.reason = T { "最大で6 dB超削っています。しきい値かレンジを見直す", "Peaks over 6 dB of reduction: revisit threshold or range" }; }
+            else d.lamp = Lamp::Green;
+        }
+        g.push_back (d);
+        GuideItem gt { T { "ゲート", "Gate" }, cp.gate.on ? juce::String (gateRecentMax, 1) + " dB" : juce::String(), Lamp::Off, {} };
+        if (cp.gate.on)
+        {
+            if (gateRecentMax > 20.0f) { gt.lamp = Lamp::Yellow; gt.reason = T { "20 dB超閉じています。余韻や小さい音が切れていないか聴いて", "Closes by over 20 dB: check that tails and quiet notes are not chopped" }; }
+            else gt.lamp = Lamp::Green;
+        }
+        g.push_back (gt);
+        GuideItem rs { T { "サプレッサー", "Suppressor" }, resoOnA.load() && cp.reso.on ? juce::String (resoRecent, 1) + " dB" : juce::String(), Lamp::Off, {} };
+        if (resoOnA.load() && cp.reso.on)
+        {
+            if (resoRecent > 6.0f) { rs.lamp = Lamp::Yellow; rs.reason = T { "最大で6 dB超削っています。Depthを下げて自然さを確認", "Peaks over 6 dB of reduction: lower Depth and check it still sounds natural" }; }
+            else rs.lamp = Lamp::Green;
+        }
+        g.push_back (rs);
+    }
+    return g;
 }
 
 juce::AudioProcessorEditor* CleanupProcessor::createEditor() { return new CleanupEditor (*this); }
