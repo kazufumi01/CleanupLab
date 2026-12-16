@@ -11,7 +11,7 @@
 #endif
 
 [Setup]
-AppId={{#AppGuid}
+AppId={#AppGuid}
 AppName={#MyAppName}
 AppVersion={#MyAppVersion}
 AppVerName={#MyAppName} {#MyAppVersion}
