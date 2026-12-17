@@ -135,6 +135,9 @@ public:
     void startInputCalibration() { calibDone = false; calibRequested = true; }
     bool isCalibrating() const { return calibRequested.load() || calibRunning.load(); }
     static constexpr float kRefRmsDb = -18.0f;
+    // Demo peak limit (2026-12-17, jpk-lab-core DemoLevel.h rule: peak <= -6 dBFS): extra dB on top of the -18 dBFS RMS calibration,
+    // [0 = mix, 1 = kick, 2 = bass, 3 = snare, 4 = lead]. Fixed (worst case over the five patterns) so that the mission answer guides stay valid.
+    static constexpr float kDemoTrimDb[5] { -4.0f, -1.0f, 0.0f, -8.0f, -3.0f };
     juce::String currentSampleName() const { return samples.name(); }
     double vuRefDb() const { static const double v[3] { -18.0, -14.0, -20.0 }; return v[juce::jlimit (0, 2, (int) apvts.getRawParameterValue (pid::vuRef)->load())]; }
     double getSampleRateSafe() const { return sr; }

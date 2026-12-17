@@ -4,6 +4,9 @@
      作業を終えるAIは、下の「現在地」を更新してから離れること。 -->
 
 ## 現在地（手動/AI更新欄）
+- 2026-12-18 追記（Claude：v0.2.11・ローカルコミット前後）：Demo のピークを −6 dBFS 以下に（PluginProcessor.h kDemoTrimDb、DECISIONS 参照）。答えの目安のしきい値も同量更新。test/dsp_test.cpp のゲート側にも同じトリムを反映。DspTest／DspTestDyn の結果は run.log を参照（10分超）。auval・DAW 実機・導入は未実施、push 未承認。
+- 2026-12-16 追記（Claude・ユーザー申告）：DAW 実機確認済み（「自分の曲」モード含む）。Windows は実機未検証のまま公開（README・リリース本文・サイトに未検証と明記済み）。下の「DAW 実機は未確認」等の記述は古い。
+- 2026-12-16 記録整合（Claude・読み取り確認：git log/Releases）：MSN020/025 0.2.10 は main/mymix（05f8eac）にコミット・push 済み、GitHub Release v0.2.10（Mac pkg/zip・Windows exe/zip、020/025 両方）公開済み。下の「未コミット」「0.2.7」の記述は古い。残り：Windows 実機確認、ui-redesign ブランチの main 未マージ確認。
 - 2026-12-16 追記（Claude：v0.2.10）：「自分の曲」モード実装（mymix ブランチ、未コミット）。SPEC.md「モード」参照。ShotTest/ShotTestDyn の My Mix 検証 fails=0。DspTestDyn は run.sh 内で10分超かかったため今回は中断（未確認）。フルビルド・auval・実機（DAW）は未確認。GPT の UI 作業（ui-redesign）と PluginEditor.cpp で衝突しうる。
 - 2026-12-16 追記（Claude：v0.2.9）：「答え合わせ」ボタンをヘッダーから判定窓の［判定する］の右横へ移動（Pan & Width と同じ。シリーズ名：MSN020 Cleanup / MSN025 Dynamic Cleanup / MSN065 Pan&Width）。画面：`docs/after_v0.2.9_*.png`
 - 2026-12-16 追記（Claude：v0.2.8）：判定を Pan & Width Lab と同じ「判定する」ボタン方式に変更（既定＝判定後に表示、「点数を常に表示」で従来の常時表示。uiState `liveScore`）。判定窓を左カラム下から、アナライザー右の幅330pxの列へ移動し、見出し・文字サイズを Pan と同じに（書体は不変）。Judge モードでは合格記録も判定時のみ。DAW表示名を `MSN020 Cleanup` / `MSN025 Dynamic Cleanup`、UI タイトルを `Mix Study Note 020 Cleanup` / `Mix Study Note 025 Dynamic Cleanup` に変更（PLUGIN_CODE・BUNDLE_ID は不変）。画面：`docs/after_v0.2.8_*.png`。旧名バンドルは `~/Developer/_drops/msn_rename_20261216/` に退避。DAW 実機は未確認

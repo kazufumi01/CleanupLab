@@ -11,6 +11,7 @@
 using namespace cl;
 
 static Analyzer::NoiseResult lastNoise;
+static const float kDemoTrimDb[5] { -4.0f, -1.0f, 0.0f, -8.0f, -3.0f };   // = CleanupProcessor::kDemoTrimDb (keep in step)
 
 static ScoreResult run (const DirtSpec& spec, const ChainParams& p, int var = 0, double seconds = 12.0)
 {
@@ -108,7 +109,7 @@ static GateMeasure::Result runGate (const DirtSpec& spec, const ChainParams& p, 
             demo.getSampleFrame (i, L, R); be += 0.5 * ((double) L[st] * L[st] + (double) R[st] * R[st]);
             if ((i + 1) % bl == 0) { const double ms = be / bl; if (ms > 1e-7) { sum += ms; ++cnt; } be = 0; }
         }
-        g = juce::Decibels::decibelsToGain ((float) (-18.0 - 10.0 * std::log10 (sum / std::max (1LL, cnt))));
+        g = juce::Decibels::decibelsToGain ((float) (-18.0 - 10.0 * std::log10 (sum / std::max (1LL, cnt)) + kDemoTrimDb[st + 1]));   // same peak-limit trim as the plugin (2026-12-17)
     }
     for (int b = 0; b < (int) (seconds * fs / blk); ++b)
     {

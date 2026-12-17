@@ -432,10 +432,10 @@ inline juce::String hintValues (const Mission& m, const DirtSpec& s, bool ja)
             break;
         }
         case DirtType::Bleed:
-            r = it.category == 2 ? juce::String::fromUTF8 (ja ? "答えの目安：しきい値 −32dB 前後、Ratio 3、Range 10dB、Attack 1ms、Hold 20ms、Release 100ms（Demo は −18dB にそろえてあります）"
-                                                              : "Answer guide: threshold around −32 dB, ratio 3, range 10 dB, attack 1 ms, hold 20 ms, release 100 ms (Demo is set to −18 dB)")
-                                 : juce::String::fromUTF8 (ja ? "答えの目安：しきい値 −36〜−28dB、Ratio 20（ゲート）、Range 40dB、Attack 0.5ms、Hold 60ms、Release 100〜250ms（Demo は −18dB にそろえてあります）"
-                                                              : "Answer guide: threshold −36 to −28 dB, ratio 20 (gate), range 40 dB, attack 0.5 ms, hold 60 ms, release 100–250 ms (Demo is set to −18 dB)");
+            r = it.category == 2 ? juce::String::fromUTF8 (ja ? "答えの目安：しきい値 −40dB 前後、Ratio 3、Range 10dB、Attack 1ms、Hold 20ms、Release 100ms（Demo は平均 −18dB・ピーク −6dB 以下にそろえてあります）"
+                                                              : "Answer guide: threshold around −40 dB, ratio 3, range 10 dB, attack 1 ms, hold 20 ms, release 100 ms (Demo: average −18 dB, peak at most −6 dB)")
+                                 : juce::String::fromUTF8 (ja ? "答えの目安：しきい値 −37〜−29dB、Ratio 20（ゲート）、Range 40dB、Attack 0.5ms、Hold 60ms、Release 100〜250ms（Demo は平均 −18dB・ピーク −6dB 以下にそろえてあります）"
+                                                              : "Answer guide: threshold −37 to −29 dB, ratio 20 (gate), range 40 dB, attack 0.5 ms, hold 60 ms, release 100–250 ms (Demo: average −18 dB, peak at most −6 dB)");
             break;
         case DirtType::Peak:
             r = juce::String::fromUTF8 (ja ? "答えの目安：周波数 " : "Answer guide: freq ") + fmtFreq (it.freq)
@@ -449,8 +449,8 @@ inline juce::String hintValues (const Mission& m, const DirtSpec& s, bool ja)
             r = juce::String::fromUTF8 (ja ? "答えの目安：周波数 " : "Answer guide: freq ") + fmtFreq (m.dynType == 1 ? it.freq * 0.7 : it.freq)
                 + (m.dynType == 1 ? juce::String() : ", Q " + juce::String (it.q, 1))
                 + juce::String::fromUTF8 (ja ? "、レンジ " : ", range ") + juce::String (it.gainDb, 0) + "dB"
-                + juce::String::fromUTF8 (ja ? "、しきい値は −30dB 前後から調整（強い所だけ GR が 6dB 以上振れる位置）"
-                                            : ", threshold around −30 dB (GR swings 6 dB+ only on the loud moments)");
+                + juce::String::fromUTF8 (ja ? "、しきい値は −34dB 前後から調整（強い所だけ GR が 6dB 以上振れる位置）"
+                                            : ", threshold around −34 dB (GR swings 6 dB+ only on the loud moments)");
             break;
         default: break;
     }

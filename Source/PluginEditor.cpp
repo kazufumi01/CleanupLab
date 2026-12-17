@@ -5,7 +5,7 @@ using namespace ui;
 using namespace cltext;
 
 #ifndef JucePlugin_VersionString
- #define JucePlugin_VersionString "0.2.10"
+ #define JucePlugin_VersionString "0.2.11"
 #endif
 
 namespace

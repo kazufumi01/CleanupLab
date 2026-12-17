@@ -370,7 +370,7 @@ void CleanupProcessor::calibrateDemoLevels()
         for (size_t k = 0; k < 5; ++k)
         {
             const double rmsDb = cnt[k] > 0 ? 10.0 * std::log10 (sum[k] / (double) cnt[k]) : kRefRmsDb;
-            demoGain[(size_t) v][k] = juce::Decibels::decibelsToGain ((float) juce::jlimit (-30.0, 30.0, kRefRmsDb - rmsDb));
+            demoGain[(size_t) v][k] = juce::Decibels::decibelsToGain ((float) juce::jlimit (-30.0, 30.0, kRefRmsDb - rmsDb + (double) kDemoTrimDb[k]));
         }
     }
     demo.setVariation (juce::jmax (0, lastDemoVar)); demo.resetPosition();
