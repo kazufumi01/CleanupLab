@@ -190,6 +190,14 @@ void CleanupProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
         if (lock.isLocked()) { dirt.apply (pendingDirt); dirtPending = false; analyzerResetPending = true; }
     }
 
+    {   // host transport (AUTO): the rising edge asks the message thread to switch to TRACK
+        bool hp = false;
+        if (auto* ph = getPlayHead()) if (auto pos = ph->getPosition()) hp = pos->getIsPlaying();
+        hostPlaying = hp;
+        if (hp && ! hostWasPlaying.load() && autoSrc.load()) autoSwitchPending = true;
+        hostWasPlaying = hp;
+    }
+
     const bool mm = isMyMix();
     const bool resoActive = cl::kDynamicEdition && (! mm || resoOnA.load());
 
@@ -378,6 +386,11 @@ void CleanupProcessor::calibrateDemoLevels()
 
 void CleanupProcessor::timerCallback()
 {
+    if (autoSwitchPending.exchange (false) && ! isMyMix())
+    {
+        playing = false;
+        if (auto* p = apvts.getParameter (pid::source)) p->setValueNotifyingHost (0.0f);   // TRACK = the DAW input
+    }
     if (calibDone.exchange (false))
     {
         const float measured = calibResultDb.load();
@@ -653,6 +666,7 @@ void CleanupProcessor::setStateInformation (const void* data, int size)
     auto ui = root.getChildWithName ("UI");
     if (ui.isValid()) uiState.copyPropertiesFrom (ui, nullptr);
     if (uiState.hasProperty ("sampleFile")) loadSampleLater = true;
+    autoSrc = (bool) uiState.getProperty ("autoSrc", true);
     auto ch = root.getChildWithName ("Challenge");
     if (ch.isValid() && ch.hasProperty ("mission"))   // problems are deterministic from (mission, seed)
         applyMission ((int) ch.getProperty ("mission", 0), (uint32_t) (juce::int64) ch.getProperty ("seed", 0), (int) ch.getProperty ("choice", -1));

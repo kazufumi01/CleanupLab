@@ -3,36 +3,32 @@
 #include "PluginProcessor.h"
 #include "ScalingEditor.h"
 
+#include "JpkFlat.h"
+
 namespace ui
 {
-const juce::Colour kBg       (0xff111419);
-const juce::Colour kPanel    (0xff1b1f27);
-const juce::Colour kRackTop  (0xff252b35);
-const juce::Colour kRackBot  (0xff181c23);
-const juce::Colour kWell     (0xff0c0f14);
-const juce::Colour kLine     (0xff2e3542);
-const juce::Colour kText     (0xffe8ecf2);
-const juce::Colour kMuted    (0xff8c95a4);
-const juce::Colour kAccent   (0xff5fd1c4);   // processed
-const juce::Colour kDirty    (0xffe5785a);   // dirty
-const juce::Colour kClean    (0xff9aa3b5);   // clean
-const juce::Colour kCurve    (0xfff4f6fa);   // composite EQ curve
-const juce::Colour kWarn     (0xff6fa0ff);   // over-cut / programme change
-const juce::Colour kPass     (0xff7bd88f);   // pass
-const juce::Colour kGold     (0xffe8c15a);   // target / reference / Q
-const juce::Colour kAmber    (0xffff9a3c);   // gain reduction / dynamic / suppressor
+// Flat Instrument tokens (jpk::flat::col) under the old names, so the analyser code keeps its logic.
+inline const juce::Colour kBg       = jpk::flat::col::bg;
+inline const juce::Colour kPanel    = jpk::flat::col::panel;
+inline const juce::Colour kRackTop  = jpk::flat::col::raised;
+inline const juce::Colour kRackBot  = jpk::flat::col::panel;
+inline const juce::Colour kWell     = jpk::flat::col::ring;
+inline const juce::Colour kLine     = jpk::flat::col::line;
+inline const juce::Colour kText     = jpk::flat::col::text;
+inline const juce::Colour kMuted    = jpk::flat::col::sub;
+inline const juce::Colour kAccent   = jpk::flat::col::data;      // processed
+inline const juce::Colour kDirty    = jpk::flat::col::gr;        // dirty
+inline const juce::Colour kClean    = jpk::flat::col::sub;       // clean
+inline const juce::Colour kCurve    = jpk::flat::col::text;      // composite EQ curve
+inline const juce::Colour kWarn     = jpk::flat::col::target;    // over-cut / programme change
+inline const juce::Colour kPass     = jpk::flat::col::text;      // pass (white = value)
+inline const juce::Colour kGold     = jpk::flat::col::target;    // target / reference / Q
+inline const juce::Colour kAmber    = jpk::flat::col::gr;        // gain reduction / dynamic / suppressor
 
-constexpr float kTextScale = 1.20f;   // all UI text a bit larger than the other Lab plugins
-constexpr int kBrandW = 330;          // header title "Mix Study Note 0xx ..." + byline
+constexpr float kTextScale = 1.0f;
+constexpr int kBrandW = 330;
 
-inline juce::Font uiFont (float s, bool bold = false)
-{
-   #if JUCE_MAC
-    return juce::Font (juce::FontOptions ("Hiragino Sans", s * kTextScale, bold ? juce::Font::bold : juce::Font::plain));
-   #else
-    return juce::Font (juce::FontOptions (s * kTextScale, bold ? juce::Font::bold : juce::Font::plain));
-   #endif
-}
+inline juce::Font uiFont (float s, bool bold = false) { return jpk::flat::sans (s * 1.12f, bold); }
 }
 
 class CleanupView;
@@ -78,22 +74,11 @@ public:
     juce::String title, body;
     void paint (juce::Graphics& g) override
     {
-        auto bounds = getLocalBounds().toFloat();
-        g.setColour (juce::Colour (0xe8141820));
-        g.fillRoundedRectangle (bounds, 10.0f);
-        g.setColour (ui::kGold.withAlpha (0.85f));
-        g.drawRoundedRectangle (bounds.reduced (0.75f), 10.0f, 1.5f);
-        g.setColour (ui::kGold.withAlpha (0.14f));
-        g.fillRoundedRectangle (bounds.removeFromTop (36.0f).reduced (1.5f), 9.0f);
-
-        auto a = getLocalBounds().reduced (20, 10);
-        g.setColour (ui::kGold);
-        g.setFont (ui::uiFont (12.5f, true));
-        g.drawText (title, a.removeFromTop (24), juce::Justification::centredLeft);
+        g.setColour (jpk::flat::col::panel); g.fillRect (getLocalBounds());
+        auto a = getLocalBounds().reduced (20, 12);
+        jpk::flat::drawCaps (g, title, a.removeFromTop (24), jpk::flat::col::target, juce::Justification::centredLeft, 12.0f);
         a.removeFromTop (6);
-        g.setColour (ui::kText);
-        g.setFont (ui::uiFont (11.5f));
-        g.drawFittedText (body, a.removeFromTop (40), juce::Justification::topLeft, 2);
+        jpk::flat::drawLines (g, body, a.removeFromTop (60), ui::uiFont (11.0f), ui::kText, 3);
     }
 };
 
@@ -107,6 +92,7 @@ public:
     void drawComboBox (juce::Graphics&, int, int, bool, int, int, int, int, juce::ComboBox&) override;
     void drawToggleButton (juce::Graphics&, juce::ToggleButton&, bool, bool) override;
     void drawLabel (juce::Graphics&, juce::Label&) override;
+    void drawPopupMenuBackground (juce::Graphics& g, int w, int h) override { g.fillAll (jpk::flat::col::raised); g.setColour (jpk::flat::col::selected); g.drawRect (0, 0, w, h, 1); }
 };
 
 class CleanupView : public juce::Component, private juce::Timer
@@ -175,6 +161,16 @@ private:
     int sampleListTick = 0;
     juce::TextButton prevBtn, retryBtn, nextBtn, revealBtn, langBtn, hintBtn, judgeBtn;
     juce::ToggleButton liveBtn;
+    std::array<juce::TextButton, 3> srcBtns;                 // DEMO / TRACK / SAMPLE
+    juce::ToggleButton autoBtn;                              // AUTO: switch to TRACK when the DAW plays
+    juce::TextButton helpBtn;
+    bool helpOn = true;
+    jpk::flat::HelpBubble help;
+    jpk::flat::CreditLabel credit;
+    int sepX[4] { 0, 0, 0, 0 };
+    jpk::flat::StepList stepList;
+    juce::Rectangle<int> lCode, lTitle, lGoalLbl, lGoal, lCritLbl, lCrit, lHowLbl, lHow, lSrcLbl, lSongR, lAutoR, lHintBox, lProgR, lRoleLbl, lDesc, lCheck, lNote;
+    void setupHelp();
     float lastHash = 0.0f;
     juce::ComboBox levelBox;
     int hintLevel = 0, lastMission = -1;
@@ -187,16 +183,16 @@ private:
     juce::TextButton saveSlotBtn;
 
     juce::ToggleButton hpfOn, lpfOn, bandOn;
-    juce::Slider hpfFreq, lpfFreq, outGain;
+    jpk::flat::ArcKnob hpfFreq, lpfFreq, outGain;
     juce::ComboBox hpfSlope, lpfSlope;
     std::array<juce::TextButton, cl::kNumBands> bandBtns;
-    juce::Slider bFreq, bGain, bQ;
+    jpk::flat::ArcKnob bFreq, bGain, bQ;
     juce::Label lFreq, lGain, lQ, lOut, lHpfF, lLpfF;
     // dynamic band (dynamic EQ / de-esser)
     juce::ToggleButton dynOn;
     juce::ComboBox dynType;
     std::array<juce::TextButton, cl::kNumDyn> dynBtns;
-    std::array<juce::Slider, 7> dynKnobs;           // Freq, Q, Thr, Range, Ratio, Atk, Rel
+    std::array<jpk::flat::ArcKnob, 7> dynKnobs;           // Freq, Q, Thr, Range, Ratio, Atk, Rel
     std::array<juce::Label, 7> dynLabels;
     std::array<juce::TextButton, 5> tabBtns;         // when not everything fits: Filters / Bells / Dynamic / Gate / Suppressor
     std::unique_ptr<BA> dynOnAtt;
@@ -204,13 +200,13 @@ private:
     std::array<std::unique_ptr<SA>, 7> dynAtts;
     juce::Rectangle<int> dynArea, grArea, gateArea, gateGrArea;
     juce::ToggleButton gateOn;
-    std::array<juce::Slider, 6> gateKnobs;          // Thr, Range, Ratio, Atk, Hold, Rel
+    std::array<jpk::flat::ArcKnob, 6> gateKnobs;          // Thr, Range, Ratio, Atk, Hold, Rel
     std::array<juce::Label, 6> gateLabels;
     std::unique_ptr<BA> gateOnAtt;
     std::array<std::unique_ptr<SA>, 6> gateAtts;
     // resonance suppressor (Dynamic Cleanup Lab)
     juce::ToggleButton resoOn;
-    std::array<juce::Slider, 7> resoKnobs;          // Depth, Selectivity, Max GR, Lo, Hi, Attack, Release
+    std::array<jpk::flat::ArcKnob, 7> resoKnobs;          // Depth, Selectivity, Max GR, Lo, Hi, Attack, Release
     std::array<juce::Label, 7> resoLabels;
     std::unique_ptr<BA> resoOnAtt;
     std::array<std::unique_ptr<SA>, 7> resoAtts;
@@ -231,5 +227,5 @@ private:
 class CleanupEditor : public ScalingEditor<CleanupView, CleanupProcessor>
 {
 public:
-    explicit CleanupEditor (CleanupProcessor& p) : ScalingEditor (p, 1400, 800, cl::kDynamicEdition ? "DynamicCleanupLab" : "CleanupLab") {}
+    explicit CleanupEditor (CleanupProcessor& p) : ScalingEditor (p, 1600, 840, cl::kDynamicEdition ? "DynamicCleanupLab" : "CleanupLab") {}
 };

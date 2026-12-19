@@ -129,6 +129,9 @@ public:
     jpk::SampleSource& getSamples() { return samples; }
     bool loadSample (const juce::File& f);
     // transport for Demo / Sample
+    bool isAutoSource() const { return autoSrc.load(); }
+    void setAutoSource (bool a) { autoSrc = a; uiState.setProperty ("autoSrc", a, nullptr); }
+    bool isHostPlaying() const { return hostPlaying.load(); }
     bool isPlaying() const { return playing.load(); }
     void setPlaying (bool p) { if (p && ! playing.load()) restartSource = true; playing = p; }
     // Input level: measure ≈3 s and set inTrim so the input sits at −18 dBFS RMS (≈ 0 VU)
@@ -195,6 +198,7 @@ private:
     jpk::SampleSource samples;
     std::atomic<bool> loadSampleLater { false };
     std::atomic<bool> playing { true }, restartSource { false };
+    std::atomic<bool> autoSrc { true }, hostPlaying { false }, hostWasPlaying { false }, autoSwitchPending { false };
     std::atomic<bool> calibRequested { false }, calibRunning { false }, calibDone { false };
     std::atomic<float> calibResultDb { 0.0f };
     double calibSum = 0.0; long long calibBlocks = 0; int calibSamples = 0, calibBlockPos = 0; double calibBlockE = 0.0;
