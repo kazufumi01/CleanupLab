@@ -72,7 +72,7 @@
 |---|---|---|---|
 | stage | 0–1（P2以降で拡張：末尾に値を足す） | 1 | 出題の種類 |
 | monitor | Clean / Dirty / Processed / Delta | Processed | |
-| source | Input / Demo / Sample | Input | Demo は内蔵4ステム素材、Sample は ~/Music/JPK Lab Samples の WAV/AIFF/FLAC（ループ） |
+| source | Input / Demo / Sample | Input | Demo は内蔵4ステム素材、Sample は 素材フォルダ の WAV/AIFF/FLAC（ループ） |
 | demoVar | 0–4 | 0 | デモ素材のパターン |
 | hpfOn / hpfFreq / hpfSlope | Off-On / 20–1000Hz / 6,12,24,48 | Off / 30Hz / 24 | |
 | lpfOn / lpfFreq / lpfSlope | Off-On / 1k–20kHz / 6,12,24,48 | Off / 18kHz / 24 | |
