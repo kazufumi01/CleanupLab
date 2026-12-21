@@ -26,7 +26,7 @@ CleanupProcessor::CleanupProcessor()
     modeA = (int) jpk::lab::ModePrefs::startMode (wrapperType == wrapperType_Standalone);
     updateLatency();
     applyMission (0, (uint32_t) juce::Random::getSystemRandom().nextInt(), -1);
-    if (isMyMix()) resetMyMixTools(); else prepareTools();
+    if (isMyMix()) { resetMyMixTools(); syncSuppressor(); } else prepareTools();
     startTimerHz (30);
 }
 
@@ -386,6 +386,7 @@ void CleanupProcessor::calibrateDemoLevels()
 
 void CleanupProcessor::timerCallback()
 {
+    syncSuppressor();
     if (autoSwitchPending.exchange (false) && ! isMyMix())
     {
         playing = false;
@@ -646,6 +647,7 @@ void CleanupProcessor::getStateInformation (juce::MemoryBlock& dest)
     juce::ValueTree root ("CleanupLab");
     root.appendChild (state, nullptr);
     uiState.setProperty ("mode", modeA.load(), nullptr);
+    if (cl::kDynamicEdition && isMyMix()) uiState.setProperty ("useReso", apvts.getRawParameterValue ("rOn")->load() > 0.5f, nullptr);
     root.appendChild (uiState.createCopy(), nullptr);
     juce::ValueTree ch ("Challenge");
     ch.setProperty ("mission", missionIdx, nullptr);
@@ -674,11 +676,13 @@ void CleanupProcessor::setStateInformation (const void* data, int size)
     // My Mix is the start mode in a DAW (also for a reopened session); Standalone starts in Lessons
     const auto savedMode = (jpk::lab::Mode) (int) uiState.getProperty ("mode", 0);
     const auto start = jpk::lab::ModePrefs::startMode (wrapperType == wrapperType_Standalone);
-    resoOnA = (bool) uiState.getProperty ("useReso", false);
+    const bool usedReso = (bool) uiState.getProperty ("useReso", false);
     modeA = (int) start;
     if (start == jpk::lab::Mode::MyMix)
     {
         if (savedMode == jpk::lab::Mode::Lessons && ! jpk::lab::MyMixSnapshot::restore (apvts, uiState)) resetMyMixTools();
+        // sessions saved before 0.2.16 had a separate "use suppressor" switch: ON alone did nothing, so keep it silent
+        if (! usedReso) setParam ("rOn", 0.0f);
         setParam (pid::monitor, 2.0f);
     }
     else if (savedMode == jpk::lab::Mode::MyMix)
@@ -687,6 +691,7 @@ void CleanupProcessor::setStateInformation (const void* data, int size)
         prepareTools();
     }
     uiState.setProperty ("mode", (int) start, nullptr);
+    resoOnA = start == jpk::lab::Mode::MyMix && cl::kDynamicEdition ? apvts.getRawParameterValue ("rOn")->load() > 0.5f : usedReso;   // static: no "rOn"
     publishTools();
     updateLatency();
 }
@@ -708,17 +713,27 @@ void CleanupProcessor::updateLatency()
 
 void CleanupProcessor::setUseSuppressor (bool b)
 {
+    setParam ("rOn", b ? 1.0f : 0.0f);
+    syncSuppressor();
+}
+
+void CleanupProcessor::syncSuppressor()
+{
+    if (! cl::kDynamicEdition || ! isMyMix()) return;
+    const bool b = apvts.getRawParameterValue ("rOn")->load() > 0.5f;
+    if (b == resoOnA.load()) return;
     resoOnA = b;
     uiState.setProperty ("useReso", b, nullptr);
     publishTools(); updateLatency();
     analyzerResetPending = true;
 }
 
-/** My Mix start: every tool off, values neutral. */
+/** My Mix start: every tool off and neutral, except (Dynamic edition) the suppressor, which starts working at a moderate setting. */
 void CleanupProcessor::resetMyMixTools()
 {
     prepareTools();
-    for (auto id : { pid::hpfOn, pid::lpfOn, "gOn", "rOn" }) setParam (id, 0.0f);
+    for (auto id : { pid::hpfOn, pid::lpfOn, "gOn" }) setParam (id, 0.0f);
+    setParam ("rOn", 1.0f); setParam ("rDepth", 35.0f); setParam ("rThr", 3.0f); setParam ("rRange", 6.0f);   // user request; starting point only
     for (int b = 0; b < cl::kNumBands; ++b) setParam (bandId (b, "On"), 0.0f);
     for (int k = 0; k < cl::kNumDyn; ++k) setParam (dynId (k, "On"), 0.0f);
     setParam (pid::outGain, 0.0f);
@@ -741,6 +756,7 @@ void CleanupProcessor::setMode (jpk::lab::Mode m)
         modeA = (int) m;
         if (! jpk::lab::MyMixSnapshot::restore (apvts, uiState)) resetMyMixTools();
         setParam (pid::monitor, 2.0f);
+        syncSuppressor();
         publishTools(); updateLatency();
         analyzer.reset(); analyzerResetPending = true;
     }

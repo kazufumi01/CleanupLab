@@ -207,6 +207,32 @@ int SpectrumView::hitNode (juce::Point<float> pos) const
     return best;
 }
 
+void SpectrumView::tick()
+{
+    const auto& an = proc.getAnalyzer();
+    if (an.displayedSamples() != lastSamples) { lastSamples = an.displayedSamples(); staleTicks = 0; } else ++staleTicks;
+    const bool stopped = staleTicks > 8;   // the host no longer calls us: let the curves fall
+
+    float raw[3][kSpecPts];
+    float peak = -200.0f;
+    for (int s = 0; s < 3; ++s)
+        for (int i = 0; i < kSpecPts; ++i)
+        {
+            raw[s][i] = stopped ? -200.0f : an.displayDb (s, std::min (kFMax, 20.0 * std::pow (2.0, i / 12.0)));
+            if (s == cl::kClean) peak = std::max (peak, raw[s][i]);
+        }
+    // The level reference follows the programme only while there is one: up quickly, down at 3 dB/s, held in silence
+    // (following silence moved every curve to the top of the graph).
+    if (peak > -85.0f)
+    {
+        if (! refSet) { specRef = peak; refSet = true; }
+        else if (peak > specRef) specRef += 0.15f * (peak - specRef);
+        else specRef = std::max (peak, specRef - 0.1f);
+    }
+    const float floorDb = specRef - (float) kSpecRange - 3.0f;
+    for (int s = 0; s < 3; ++s) bal[s].step (raw[s], kSpecPts, floorDb);
+}
+
 void SpectrumView::paint (juce::Graphics& g)
 {
     const auto r = getLocalBounds().toFloat();
@@ -284,26 +310,21 @@ void SpectrumView::paint (juce::Graphics& g)
     }
 
     // Real-time 3-way spectra (Clean / Dirty / Processed)
-    const auto& an = proc.getAnalyzer();
     const int mon = (int) proc.apvts.getRawParameterValue (pid::monitor)->load();
-    float peak = -200.0f;
-    for (int x = 0; x < W; x += 4) peak = std::max (peak, an.displayDb (cl::kClean, freqForX ((float) x)));
-    specRef += 0.15f * (peak - specRef);
-
-    auto specY = [&] (int sig, int x) -> float
-    {
-        const float db = an.displayDb (sig, freqForX ((float) x)) - specRef;
-        return juce::jlimit (kRulerH + 2.0f, (float) H - 18.0f, (float) (kRulerH + (H - kRulerH) * (0.06 - db / kSpecRange)));
-    };
+    float xs[kSpecPts], ys[kSpecPts];
 
     auto drawSpec = [&] (int sig, juce::Colour c, int fillMode, float thickness)
     {
-        juce::Path path;
-        for (int x = 0; x <= W; x += 2)
+        if (bal[sig].size() != kSpecPts) return;
+        for (int i = 0; i < kSpecPts; ++i)
         {
-            const float y = specY (sig, x);
-            if (x == 0) path.startNewSubPath ((float) x, y); else path.lineTo ((float) x, y);
+            xs[i] = xForFreq (std::min (kFMax, 20.0 * std::pow (2.0, i / 12.0)));
+            const float db = bal[sig][i] - specRef;
+            ys[i] = juce::jlimit (kRulerH + 2.0f, (float) H - 18.0f, (float) (kRulerH + (H - kRulerH) * (0.06 - db / kSpecRange)));
         }
+        juce::Path path;
+        path.startNewSubPath (xs[0], ys[0]);
+        jpk::smoothCurveTo (path, xs, ys, kSpecPts);
         if (fillMode > 0)
         {
             juce::Path f (path);
@@ -912,9 +933,6 @@ CleanupView::CleanupView (CleanupProcessor& p)
     roleBox.setWantsKeyboardFocus (false);
     roleBox.onChange = [this] { proc.setRole (roleBox.getSelectedId() - 1); guide = proc.guideItems(); };
     addAndMakeVisible (roleBox);
-    resoUseBtn.setWantsKeyboardFocus (false);
-    resoUseBtn.onClick = [this] { proc.setUseSuppressor (resoUseBtn.getToggleState()); };
-    addChildComponent (resoUseBtn);
 
     using KS = ArcKnob::Size;
     auto setupKnob = [this] (ArcKnob& s, KS size, bool bipolar = false)
@@ -973,7 +991,14 @@ CleanupView::CleanupView (CleanupProcessor& p)
     for (int g = 0; g < 5; ++g)
     {
         tabBtns[(size_t) g].setWantsKeyboardFocus (false);
-        tabBtns[(size_t) g].onClick = [this, g] { toolTab = g; resized(); repaint(); };
+        tabBtns[(size_t) g].onClick = [this, g]
+        {
+            // opening the suppressor switches it on (one click instead of two); the ON button switches it off again
+            if (g == 4 && toolTab != 4)
+                if (auto* q = proc.apvts.getParameter ("rOn"))
+                    if (q->getValue() < 0.5f) { q->beginChangeGesture(); q->setValueNotifyingHost (1.0f); q->endChangeGesture(); }
+            toolTab = g; resized(); repaint();
+        };
         addChildComponent (tabBtns[(size_t) g]);
     }
 
@@ -1191,8 +1216,6 @@ void CleanupView::refreshTexts()
     modeLessonBtn.setTooltip (tr ("練習：ミッションと判定。自分の曲の設定は退避され、戻ると復元されます", "Lessons: missions and judging. Your settings are kept and restored when you return"));
     compareBtn.setButtonText ("HOLD: INPUT");
     compareBtn.setTooltip (tr ("押している間だけ処理前の音を出します（音量は処理後にそろえます）", "While held you hear the input (level matched to the processed sound)"));
-    resoUseBtn.setButtonText (tr ("サプレッサーを使う（レイテンシー 2048 サンプル）", "Use suppressor (latency 2048 samples)"));
-    resoUseBtn.setToggleState (proc.useSuppressor(), juce::dontSendNotification);
     roleBox.clear (juce::dontSendNotification);
     for (int i = 0; i < jpk::lab::kNumRoles; ++i) roleBox.addItem (u8 (jpk::lab::roleName (i, ja())), i + 1);
     roleBox.setSelectedId (proc.getRole() + 1, juce::dontSendNotification);
@@ -1294,7 +1317,6 @@ void CleanupView::timerCallback()
         const int md = proc.isMyMix() ? 0 : 1;
         if (md != lastMode) { lastMode = md; hintLevel = 0; refreshTexts(); }
         if (md == 0 && (++guideTick % 5) == 0) guide = proc.guideItems();
-        if (resoUseBtn.getToggleState() != proc.useSuppressor()) resoUseBtn.setToggleState (proc.useSuppressor(), juce::dontSendNotification);
     }
     if (proc.getMissionIndex() != lastMission || proc.getChallenge().seed != lastSeed)
     {
@@ -1370,6 +1392,7 @@ void CleanupView::timerCallback()
     const auto sig = toolSignature();
     if (sig != lastToolSig) { lastToolSig = sig; refreshTexts(); }
 
+    spectrum.tick();
     spectrum.repaint();
     updateOutputMeter();
     if (! outMeterArea.isEmpty()) repaint (outMeterArea);
@@ -1397,7 +1420,7 @@ void CleanupView::resized()
     for (auto& b : srcBtns) b.setVisible (! mm);
     autoBtn.setVisible (! mm);
     judgeBtn.setVisible (! mm && ! proc.isLiveScore());
-    compareBtn.setVisible (mm); roleBox.setVisible (mm); resoUseBtn.setVisible (mm && cl::kDynamicEdition);
+    compareBtn.setVisible (mm); roleBox.setVisible (mm);
 
     headerArea = { dim::outerX, dim::outerTop, W - 2 * dim::outerX, dim::barH };
     const int top = headerArea.getBottom() + dim::panelGap, bottom = H - 24;
@@ -1435,8 +1458,7 @@ void CleanupView::resized()
     // ---- monitor bar
     {
         auto mb = monitorBarArea.reduced (16, 6);
-        if (mm) resoUseBtn.setBounds (mb.removeFromLeft (360));
-        else { mb.removeFromLeft (84); matchBtn.setBounds (mb.removeFromRight (190)); mb.removeFromRight (dim::groupGap); }
+        if (! mm) { mb.removeFromLeft (84); matchBtn.setBounds (mb.removeFromRight (190)); mb.removeFromRight (dim::groupGap); }
         const int n = mm ? 2 : 4, bw = mm ? 120 : 108;
         auto grp = mb.removeFromRight (n * bw + (n - 1) * dim::btnGap);
         for (int i = mm ? 2 : 0; i < 4; ++i) { monBtns[(size_t) i].setBounds (grp.removeFromLeft (bw)); grp.removeFromLeft (dim::btnGap); }
@@ -1973,10 +1995,9 @@ void CleanupView::paintResultPanel (juce::Graphics& g, juce::Rectangle<int> area
     }
     g.setColour (res.pass ? kText : kGold); g.setFont (uiFont (13.0f, true));
     g.drawText ((res.pass ? tr ("合格 ✓  ", "PASS ✓  ") : (live ? tr ("まだ  ", "Not yet  ") : tr ("不合格  ", "Fail  "))) + juce::String ((int) std::round (res.score)) + tr (" 点", " pts"),
-                juce::Rectangle<int> (area.getX() + 16, area.getY() + 16 + 24 + 44, area.getWidth() - 32, 24), juce::Justification::centredLeft);
+                r.removeFromTop (24), juce::Justification::centredLeft);
 
-    r.removeFromTop (4);
-    r.removeFromTop (28);
+    r.removeFromTop (8);
 
     auto meter = [&] (juce::Rectangle<int> row, const juce::String& label, float value, float maxV, float mark, bool higherIsBetter, const juce::String& txt)
     {
@@ -2260,7 +2281,6 @@ void CleanupView::setupHelp()
     help.attach (autoBtn, "AUTO", u8 ("オンにすると、DAW が再生を始めたとき内蔵素材を自動で止めて TRACK に切り替えます。"), u8 ("On: when the DAW starts playing, the built-in material stops and the input switches to TRACK."));
     help.attach (calibBtn, "INPUT TO -18 dB", u8 ("約3秒の再生で入力の大きさを測り、−18 dB に合うようトリムを入れます。"), u8 ("Measures about 3 s of the input and sets the trim so it sits at -18 dB."));
     help.attach (saveSlotBtn, "SAVE ANSWER", u8 ("今の設定をこの案として保存します。3案をそろえると比べられます。"), u8 ("Save the current setting as this answer. Save all three to compare them."));
-    help.attach (resoUseBtn, "SUPPRESSOR", u8 ("共鳴サプレッサーを使います。2048サンプルのレイテンシーが出ます。"), u8 ("Use the resonance suppressor. It adds 2048 samples of latency."));
     const char* mn[4] { "CLEAN", "DIRTY", "PROCESSED", "DELTA" };
     const char* mj[4] { "汚れる前のお手本の音を聴きます。", "汚れの入った元の音を聴きます。", "ツールを通した後の音を聴きます。", "削った音（処理前との差）だけを聴きます。" };
     const char* me[4] { "Hear the clean reference.", "Hear the original, with the problem.", "Hear the sound after your tools.", "Hear only what you removed (the difference)." };
@@ -2270,7 +2290,7 @@ void CleanupView::setupHelp()
     help.attach (bandOn, "BELL ON", u8 ("このベルバンドのオン／オフ。"), u8 ("Switch this bell band on or off."));
     help.attach (dynOn, "DYNAMIC ON", u8 ("このダイナミックバンドのオン／オフ。"), u8 ("Switch this dynamic band on or off."));
     help.attach (gateOn, "GATE ON", u8 ("ゲート／エキスパンダーのオン／オフ。"), u8 ("Switch the gate / expander on or off."));
-    help.attach (resoOn, "SUPPRESSOR ON", u8 ("共鳴サプレッサーのオン／オフ。"), u8 ("Switch the resonance suppressor on or off."));
+    help.attach (resoOn, "SUPPRESSOR ON", u8 ("共鳴サプレッサーのオン／オフ。オンの間は2048サンプルのレイテンシーが出ます。"), u8 ("Switch the resonance suppressor on or off. It adds 2048 samples of latency while on."));
     help.attach (hpfFreq, "LOW CUT FREQ", u8 ("これより低い音を削ります。ダブルクリックで初期値。"), u8 ("Removes sound below this frequency. Double-click to reset."));
     help.attach (lpfFreq, "HIGH CUT FREQ", u8 ("これより高い音を削ります。ダブルクリックで初期値。"), u8 ("Removes sound above this frequency. Double-click to reset."));
     help.attach (hpfSlope, "SLOPE", u8 ("カットの傾き（dB/oct）。大きいほど急です。"), u8 ("Steepness of the cut (dB per octave). Higher = steeper."));

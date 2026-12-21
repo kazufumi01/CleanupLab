@@ -106,6 +106,7 @@ public:
     void setRole (int r) { uiState.setProperty ("role", juce::jlimit (0, jpk::lab::kNumRoles - 1, r), nullptr); }
     bool useSuppressor() const { return resoOnA.load(); }          // Dynamic edition, My Mix: off = latency 0
     void setUseSuppressor (bool b);
+    void syncSuppressor();   // My Mix: the suppressor (and its latency) follows the ON button; message thread
     std::vector<jpk::lab::GuideItem> guideItems() const;
     std::atomic<bool> compareHeld { false };
     const MissionResult& getResult() const { return result; }

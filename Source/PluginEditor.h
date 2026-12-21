@@ -37,6 +37,7 @@ class CleanupView;
 class SpectrumView : public juce::Component
 {
 public:
+    void tick();   // once per GUI frame: ballistics and the level reference of the drawn spectra
     SpectrumView (CleanupProcessor& p, CleanupView& e) : proc (p), editor (e) {}
     void paint (juce::Graphics&) override;
     void mouseDown (const juce::MouseEvent&) override;
@@ -65,6 +66,9 @@ private:
     CleanupView& editor;
     int dragNode = -1, hoverNode = -1;
     float specRef = -20.0f;
+    static constexpr int kSpecPts = 121;                 // 1/12 oct from 20 Hz to 20 kHz
+    jpk::SpecBallistics bal[3];                          // Clean, Dirty, Processed
+    long long lastSamples = -1; int staleTicks = 0; bool refSet = false;
 };
 
 /** Modal card behind the STEP 1 method-question buttons. */
@@ -151,7 +155,6 @@ private:
 
     juce::ComboBox missionBox, sourceBox, demoBox, sampleBox;
     juce::TextButton modeMyBtn, modeLessonBtn, compareBtn;   // header: My Mix | Lessons, hold to hear the input
-    juce::ToggleButton resoUseBtn;                            // Dynamic edition, My Mix: use the suppressor (adds latency)
     juce::ComboBox roleBox;
     std::vector<jpk::lab::GuideItem> guide;
     int lastMode = -1, guideTick = 0;

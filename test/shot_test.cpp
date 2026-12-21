@@ -10,12 +10,13 @@ static void runAudio (CleanupProcessor& proc, double seconds)
     proc.pollAnalysis();
 }
 
-static void shot (CleanupProcessor& proc, const juce::File& dir, const juce::String& name, bool judged = true)
+static void shot (CleanupProcessor& proc, const juce::File& dir, const juce::String& name, bool judged = true, bool stale = false)
 {
     // Judge mode (default): show the result as if Judge had been pressed now
     if (judged) { proc.judged = proc.getResult(); proc.hasJudged = proc.getResult().valid; proc.judgedStale = false; proc.judgePendingAt = 0.0; }
     else proc.clearJudgement();
     std::unique_ptr<juce::AudioProcessorEditor> ed (proc.createEditor());
+    if (stale) proc.judgedStale = true;   // "settings changed" note above the last judgement
     juce::Image img;
     juce::AudioBuffer<float> buf (2, 512); juce::MidiBuffer midi;
     for (int k = 0; k < 12; ++k)
@@ -59,7 +60,7 @@ int main (int argc, char** argv)
     proc.setMission (idx ("3-1"));
     runAudio (proc, 4.0); shot (proc, dir, "d31_start");
     set ("rDepth", 80.0f); set ("rThr", 3.0f); set ("rRange", 12.0f); set ("rLo", 1000.0f); set ("rHi", 8000.0f);
-    runAudio (proc, 6.0); shot (proc, dir, "d31_reso");
+    runAudio (proc, 6.0); shot (proc, dir, "d31_reso"); shot (proc, dir, "d31_stale", true, true);
     std::printf ("reso: remain %.0f%% over %.2f dB, latency %d\n", proc.getResult().reso.remainPct, proc.getResult().reso.overcutDb, proc.getLatencySamples());
     proc.setJapanese (false); shot (proc, dir, "d31_reso_en"); proc.setJapanese (true);
     // 3-3 compare
@@ -88,7 +89,7 @@ int main (int argc, char** argv)
     // 1-3: mud × one bell, close answer
     proc.setMission (idx ("1-3"));
     { const auto& it = proc.getChallenge().items[0]; set (bandId (0, "Freq"), it.freq * 1.05f); set (bandId (0, "Gain"), -it.gainDb + 1.0f); set (bandId (0, "Q"), it.q); }
-    runAudio (proc, 5.0); shot (proc, dir, "m13_ja");
+    runAudio (proc, 5.0); shot (proc, dir, "m13_ja"); shot (proc, dir, "m13_stale", true, true);
 
     // 1-5: hum × notches
     proc.setMission (idx ("1-5"));
@@ -182,6 +183,10 @@ int main (int argc, char** argv)
         CleanupProcessor p2; mk (p2);
         juce::AudioBuffer<float> in, out;
         check (p2.isMyMix(), "new instance starts in My Mix (DAW)");
+       #if CL_DYNAMIC
+        check (p2.getLatencySamples() == jpk::ResonanceSuppressor::latencySamples() && p2.apvts.getRawParameterValue ("rOn")->load() > 0.5f, "Dynamic: a new My Mix instance has the suppressor on");
+        p2.setUseSuppressor (false);
+       #endif
         feed (p2, 1.0, in, out);
         check (same (in, out), "nothing switched on = bit-exact passthrough");
         check (p2.getLatencySamples() == 0, "latency 0 in My Mix");
@@ -223,6 +228,10 @@ int main (int argc, char** argv)
         check (p2.getLatencySamples() == jpk::ResonanceSuppressor::latencySamples(), "Dynamic: suppressor on = latency of the suppressor");
         p2.setUseSuppressor (false);
         check (p2.getLatencySamples() == 0, "Dynamic: off again = latency 0");
+        setp (p2, "rOn", 1.0f); p2.syncSuppressor();
+        check (p2.getLatencySamples() == jpk::ResonanceSuppressor::latencySamples(), "Dynamic: the ON button alone adds the latency");
+        setp (p2, "rOn", 0.0f); p2.syncSuppressor();
+        check (p2.getLatencySamples() == 0, "Dynamic: ON off = latency 0");
        #endif
         // screenshot in My Mix
         {

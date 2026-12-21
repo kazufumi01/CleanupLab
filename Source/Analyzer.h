@@ -4,6 +4,7 @@
 // Message thread pulls, runs FFTs, keeps long-term averages and computes the score.
 #include <juce_dsp/juce_dsp.h>
 #include "CleanDSP.h"
+#include "SpectrumDisplay.h"
 
 namespace cl
 {
@@ -36,8 +37,8 @@ public:
         {
             frame[(size_t) s].assign ((size_t) kN, 0.0f);
             slow[(size_t) s].assign ((size_t) kBins, 0.0);
-            disp[(size_t) s].assign ((size_t) kBins, 0.0);
         }
+        for (auto& d : shown) d.prepare (fs, 13);
         work.assign ((size_t) kN * 2, 0.0f);
     }
 
@@ -56,7 +57,7 @@ public:
     }
 
     // ---- message thread ----
-    void setSampleRate (double sr) { fs = sr; }
+    void setSampleRate (double sr) { fs = sr; for (auto& d : shown) d.prepare (sr, 13); frames = 0; }
     double sampleRate() const { return fs; }
 
     void reset()
@@ -64,8 +65,8 @@ public:
         for (int s = 0; s < kNumSig; ++s)
         {
             std::fill (slow[(size_t) s].begin(), slow[(size_t) s].end(), 0.0);
-            std::fill (disp[(size_t) s].begin(), disp[(size_t) s].end(), 0.0);
         }
+        for (auto& d : shown) d.reset();
         gatedSeconds = 0.0; framesSeen = 0;
         int s1, n1, s2, n2; const int ready = fifo.getNumReady();
         fifo.prepareToRead (ready, s1, n1, s2, n2); fifo.finishedRead (n1 + n2);
@@ -78,8 +79,9 @@ public:
         bool any = false;
         for (;;)
         {
-            const int need = kHop - fill;
-            if (fifo.getNumReady() < need) break;
+            // take what has arrived (not only whole analysis hops), so the display moves at the GUI rate
+            const int need = std::min (kHop - fill, fifo.getNumReady());
+            if (need <= 0) break;
             int s1, n1, s2, n2;
             fifo.prepareToRead (need, s1, n1, s2, n2);
             for (int s = 0; s < kNumSig; ++s)
@@ -90,6 +92,8 @@ public:
                 if (n1 > 0) std::copy (ring[(size_t) s].data() + s1, ring[(size_t) s].data() + s1 + n1, dst);
                 if (n2 > 0) std::copy (ring[(size_t) s].data() + s2, ring[(size_t) s].data() + s2 + n2, dst + n1);
             }
+            for (int s = 0; s < kNumShown; ++s) shown[(size_t) s].push (frame[(size_t) s].data() + kHop + fill, n1 + n2);
+            frames += n1 + n2;
             fifo.finishedRead (n1 + n2);
             fill += n1 + n2;
             if (fill >= kHop) { analyseFrame(); fill = 0; any = true; }
@@ -97,17 +101,10 @@ public:
         return any;
     }
 
-    /** Display spectrum in dB (fast average) at frequency f, smoothed over ±1/12 oct. */
-    float displayDb (int sig, double f) const
-    {
-        const double lo = f * std::pow (2.0, -1.0 / 12.0), hi = f * std::pow (2.0, 1.0 / 12.0);
-        int b0 = (int) std::floor (lo * kN / fs), b1 = (int) std::ceil (hi * kN / fs);
-        b0 = juce::jlimit (1, kBins - 1, b0); b1 = juce::jlimit (b0, kBins - 1, b1);
-        double p = 0.0;
-        for (int b = b0; b <= b1; ++b) p += disp[(size_t) sig][(size_t) b];
-        p /= (double) (b1 - b0 + 1);
-        return (float) (10.0 * std::log10 (p + 1.0e-14));
-    }
+    /** Display spectrum (drawing only) of Clean / Dirty / Processed, smoothed over ±1/12 oct. */
+    float displayDb (int sig, double f) const { return (float) shown[(size_t) sig].meanDb (f, std::pow (2.0, 1.0 / 12.0)); }
+    /** Samples shown so far: stands still when the host stops calling the plug-in. */
+    long long displayedSamples() const { return frames; }
 
     ScoreResult computeScore (const DirtSpec& spec) const
     {
@@ -280,7 +277,6 @@ private:
         const double rms = std::sqrt (e / kN);
         const bool gated = rms > 0.001; // −60 dBFS
         const double aSlow = 1.0 - std::exp (-(double) kHop / (fs * 2.0));
-        const double aDisp = 1.0 - std::exp (-(double) kHop / (fs * 0.35));
 
         for (int s = 0; s < kNumSig; ++s)
         {
@@ -292,7 +288,6 @@ private:
             for (int b = 0; b < kBins; ++b)
             {
                 const double p = (double) work[(size_t) b] * work[(size_t) b] * norm;
-                disp[(size_t) s][(size_t) b] += aDisp * (p - disp[(size_t) s][(size_t) b]);
                 if (gated)
                 {
                     // first gated frames converge quickly (running mean), then exponential
@@ -310,7 +305,10 @@ private:
     juce::dsp::WindowingFunction<float> window;
     juce::AbstractFifo fifo { kFifo };
     std::array<std::vector<float>, kNumSig> ring, frame;
-    std::array<std::vector<double>, kNumSig> slow, disp;
+    std::array<std::vector<double>, kNumSig> slow;
+    static constexpr int kNumShown = 3;                  // kClean, kDirty, kProc (the first three of Sig)
+    std::array<jpk::DisplaySpectrum, kNumShown> shown;
+    long long frames = 0;
     std::vector<float> work;
     int fill = 0;
     double fs = 48000.0, gatedSeconds = 0.0;

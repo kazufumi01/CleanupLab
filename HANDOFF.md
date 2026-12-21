@@ -5,6 +5,7 @@
      作業を終えるAIは、下の「現在地」を更新してから離れること。 -->
 
 ## 現在地（手動/AI更新欄）
+- 2026-12-21 追記：版は CMakeLists.txt（+0.0.1 済）。判定・音の処理は不変。MSN025 は My Mix の新規インスタンスでサプレッサーがオン（Depth 35/Thr 3/Range 6、2048 サンプル遅延）。上部の使用ボタン廃止。 ユーザー承認で commit・push・Release。DAW 実機と Windows 実機は未確認。
 - 2026-12-20 追記：0.2.15（+0.0.1 済）。JpkFlat.h の boldTerms のヒープ破壊（範囲外書き込み）を修正（jpk-lab-core 0.1.22 と同じ最小パッチ。JpkFlat.h の他の差分は未同期）。ビルド・auval（Cln1／Dcl1）合格・導入済み、DspTest／DspTestDyn ALL PASS、ShotTest／ShotTestDyn fails=0（前回の Segmentation fault は解消）。DAW 実機は未確認。
 - 2026-12-19 追記：0.2.14（+0.0.1 済）。jpk-lab-core 0.1.21 の MeterDSP.h を同期（VU 絶対値が −3 dB。ミッションは差分＝dB の変化で判定のため影響なし）。ビルド・auval（Cln1／Dcl1）合格・導入済み・DspTest／DspTestDyn ALL PASS。test/shot の ShotTest は Segmentation fault（JUCE のテキスト整形／malloc 内。当日 09:04 にも同種のクラッシュ報告あり＝今回の変更前から。VU 無関係と推定、未調査）。
 - 最終更新：2026-12-18
