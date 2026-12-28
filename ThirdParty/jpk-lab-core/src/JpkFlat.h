@@ -561,7 +561,7 @@ public:
 
     /** title may change at run time (HINT 1 / 3, STOP / PLAY): pass a function. */
     void attach (juce::Component& c, std::function<juce::String()> title, juce::String ja, juce::String en)
-    { c.addMouseListener (this, false); entries.push_back ({ &c, std::move (title), std::move (ja), std::move (en) }); }
+    { c.addMouseListener (this, false); entries.push_back ({ juce::Component::SafePointer<juce::Component> (&c), std::move (title), std::move (ja), std::move (en) }); }
     void attach (juce::Component& c, const juce::String& title, juce::String ja, juce::String en)
     { attach (c, [title] { return title; }, std::move (ja), std::move (en)); }
 
@@ -569,7 +569,7 @@ public:
     { if (! isOn()) { hide(); return; } anchor = anchorInThis; t = title; b = body; repaint(); }
     void hide() { if (t.isNotEmpty() || b.isNotEmpty()) { t = {}; b = {}; repaint(); } }
     bool showing() const { return t.isNotEmpty(); }
-    void previewFor (juce::Component& c) { for (auto& en : entries) if (en.c == &c) { showAt (getLocalArea (en.c, en.c->getLocalBounds()), en.title(), isJa() ? en.ja : en.en); return; } }   // for screenshots
+    void previewFor (juce::Component& c) { for (auto& en : entries) if (en.c.getComponent() == &c) { showAt (getLocalArea (en.c, en.c->getLocalBounds()), en.title(), isJa() ? en.ja : en.en); return; } }   // for screenshots
 
     void paint (juce::Graphics& g) override
     {
@@ -587,12 +587,13 @@ public:
         tl.draw (g, bx.toFloat().reduced (12.0f, 11.0f));
     }
 private:
-    struct Entry { juce::Component* c; std::function<juce::String()> title; juce::String ja, en; };
+    struct Entry { juce::Component::SafePointer<juce::Component> c;   // SafePointer: the owner may destroy these before the bubble does
+                    std::function<juce::String()> title; juce::String ja, en; };
     std::vector<Entry> entries; juce::Rectangle<int> anchor; juce::String t, b;
     void mouseEnter (const juce::MouseEvent& e) override
     {
         for (auto& en : entries)
-            if (en.c == e.eventComponent)
+            if (en.c.getComponent() == e.eventComponent)
             {
                 if (! isOn()) return;
                 showAt (getLocalArea (en.c, en.c->getLocalBounds()), en.title(), isJa() ? en.ja : en.en);
